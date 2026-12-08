@@ -1,0 +1,34 @@
+# Osobní data – nikdy do repa (SPEC.md, sekce 2)
+*.csv
+*.xlsx
+*.xls
+cashflow-data*.json
+
+# Zadání obsahuje osobní kontext – zůstává jen lokálně
+SPEC.md
+
+# Lokální proměnné prostředí
+.env
+.env.*
+!.env.example
+
+# Závislosti a build
+node_modules/
+dist/
+dev-dist/
+coverage/
+*.tsbuildinfo
+
+# Logy
+*.log
+npm-debug.log*
+
+# Editor a systém
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.DS_Store
+Thumbs.db
+
+# Lokální nastavení Clauda
+.claude/settings.local.json
