@@ -125,19 +125,6 @@ h3 {
   gap: 4px;
 }
 
-.summary {
-  margin: 0;
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 12px;
-}
-
-.summary dd {
-  margin: 0;
-  font-family: var(--font-head);
-  font-size: 1.5rem;
-}
-
 .btn-primary {
   background: var(--plus);
   color: var(--bg);
@@ -148,4 +135,154 @@ h3 {
   background: transparent;
   color: var(--muted);
   border: 1px solid var(--border-strong);
+}
+
+/* ---- Přehled ---- */
+
+.label {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.big {
+  font-family: var(--font-head);
+  font-size: 2.25rem;
+  font-weight: 600;
+  line-height: 1.1;
+}
+
+.mid {
+  font-family: var(--font-head);
+  font-size: 1.375rem;
+  font-weight: 600;
+}
+
+.hint {
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+.segmented {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  padding: 4px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+}
+
+.segmented button {
+  min-height: var(--touch);
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.segmented button.active {
+  background: var(--border-strong);
+  color: var(--text);
+}
+
+.bars {
+  display: grid;
+  gap: 6px;
+}
+
+.bar {
+  height: 8px;
+  border-radius: 4px;
+  min-width: 4px;
+}
+
+.plus-bg {
+  background: var(--plus);
+}
+
+.minus-bg {
+  background: var(--minus);
+}
+
+.rows {
+  margin: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.rows > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.rows dd {
+  margin: 0;
+}
+
+.progress {
+  height: 10px;
+  border-radius: 5px;
+  background: var(--border);
+  overflow: hidden;
+}
+
+.progress > div {
+  height: 100%;
+  background: var(--plus);
+  border-radius: 5px;
+}
+
+.tiles {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.tiles .card {
+  padding: 16px;
+}
+
+/* ---- Spodní navigace ---- */
+
+.app.with-nav {
+  padding-bottom: calc(96px + env(safe-area-inset-bottom));
+}
+
+.bottom-nav {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  padding: 8px 16px calc(8px + env(safe-area-inset-bottom));
+  background: var(--card);
+  border-top: 1px solid var(--border);
+}
+
+.bottom-nav button {
+  flex: 1;
+  max-width: 140px;
+  min-height: 56px;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 4px;
+  border: none;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.bottom-nav button.active {
+  color: var(--plus);
 }

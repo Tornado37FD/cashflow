@@ -1,17 +1,24 @@
 import { useEffect, useState } from 'react'
 import type { AccountInfo } from '@azure/msal-browser'
 import { initAuth, login, logout } from './auth/auth.ts'
+import type { View } from './core/calc.ts'
 import { useCashflowData } from './data/useCashflowData.ts'
-import { DataSummary } from './screens/DataSummary.tsx'
+import { BottomNav, type Tab } from './screens/BottomNav.tsx'
+import { ComingSoon } from './screens/ComingSoon.tsx'
 import { ErrorList } from './screens/ErrorList.tsx'
 import { FirstRun } from './screens/FirstRun.tsx'
+import { Overview } from './screens/Overview.tsx'
 
 type AuthState = { status: 'loading' } | { status: 'signedOut'; error?: string } | { status: 'signedIn'; account: AccountInfo }
+
+const dateTime = new Intl.DateTimeFormat('cs-CZ', { dateStyle: 'medium', timeStyle: 'short' })
 
 export default function App() {
   const [auth, setAuth] = useState<AuthState>({ status: 'loading' })
   const signedIn = auth.status === 'loading' ? null : auth.status === 'signedIn'
   const { state, reload, createEmpty, createFromFile } = useCashflowData(signedIn)
+  const [tab, setTab] = useState<Tab>('prehled')
+  const [view, setView] = useState<View>('osobni')
 
   useEffect(() => {
     initAuth()
@@ -19,8 +26,10 @@ export default function App() {
       .catch(() => setAuth({ status: 'signedOut', error: 'Přihlášení se nepovedlo. Zkus to znovu.' }))
   }, [])
 
+  const ready = state.status === 'ready'
+
   return (
-    <main className="app">
+    <main className={ready ? 'app with-nav' : 'app'}>
       <header className="topbar">
         <h1>Cashflow</h1>
         {auth.status === 'signedIn' && (
@@ -28,7 +37,7 @@ export default function App() {
             Odhlásit se
           </button>
         )}
-        {auth.status === 'signedOut' && state.status === 'ready' && (
+        {auth.status === 'signedOut' && ready && (
           <button className="btn btn-ghost" onClick={() => void login()}>
             Přihlásit se
           </button>
@@ -70,7 +79,18 @@ export default function App() {
       )}
 
       {state.status === 'ready' && (
-        <DataSummary data={state.data} origin={state.origin} cachedAt={state.cachedAt} signedIn={signedIn === true} />
+        <>
+          {state.origin === 'cache' && (
+            <p className="notice warn">
+              {signedIn ? 'Bez spojení s OneDrivem' : 'Nejsi přihlášený'} – zobrazuji uloženou kopii
+              {state.cachedAt ? ` z ${dateTime.format(new Date(state.cachedAt))}` : ''}. Změny teď nejdou uložit.
+            </p>
+          )}
+          {tab === 'prehled' && <Overview data={state.data} view={view} onViewChange={setView} />}
+          {tab === 'rozvaha' && <ComingSoon title="Rozvaha" step={9} />}
+          {tab === 'subskripce' && <ComingSoon title="Pravidelné platby" step={10} />}
+          <BottomNav tab={tab} onChange={setTab} />
+        </>
       )}
     </main>
   )
