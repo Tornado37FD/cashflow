@@ -5,6 +5,7 @@ import {
   type AccountInfo,
 } from '@azure/msal-browser'
 import { AUTH } from '../config.ts'
+import { clearCache } from '../data/cache.ts'
 
 // Kořen aplikace, např. https://tornado37fd.github.io/cashflow/ nebo http://localhost:5173/
 const appUrl = new URL('.', window.location.href).href
@@ -59,9 +60,10 @@ export function login(): Promise<void> {
   return msal.loginRedirect({ scopes: AUTH.scopes })
 }
 
-/** Odhlásí z Microsoftu a smaže lokální cache (SPEC.md, sekce 2). */
+/** Odhlásí z Microsoftu a smaže lokální cache – data i přihlášení (SPEC.md, sekce 2). */
 export async function logout(): Promise<void> {
   localStorage.removeItem(SIGNED_IN_FLAG)
+  await clearCache()
   await msal.logoutRedirect({ account: msal.getActiveAccount() })
 }
 

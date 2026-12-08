@@ -1,16 +1,17 @@
 import { useEffect, useState } from 'react'
 import type { AccountInfo } from '@azure/msal-browser'
 import { initAuth, login, logout } from './auth/auth.ts'
-import { graphGet } from './graph.ts'
+import { useCashflowData } from './data/useCashflowData.ts'
+import { DataSummary } from './screens/DataSummary.tsx'
+import { ErrorList } from './screens/ErrorList.tsx'
+import { FirstRun } from './screens/FirstRun.tsx'
 
-type AuthState =
-  | { status: 'loading' }
-  | { status: 'signedOut'; error?: string }
-  | { status: 'signedIn'; account: AccountInfo }
+type AuthState = { status: 'loading' } | { status: 'signedOut'; error?: string } | { status: 'signedIn'; account: AccountInfo }
 
-// Dočasná obrazovka pro krok 4 (přihlášení). Nahradí ji Přehled.
 export default function App() {
   const [auth, setAuth] = useState<AuthState>({ status: 'loading' })
+  const signedIn = auth.status === 'loading' ? null : auth.status === 'signedIn'
+  const { state, reload, createEmpty, createFromFile } = useCashflowData(signedIn)
 
   useEffect(() => {
     initAuth()
@@ -27,44 +28,50 @@ export default function App() {
             Odhlásit se
           </button>
         )}
+        {auth.status === 'signedOut' && state.status === 'ready' && (
+          <button className="btn btn-ghost" onClick={() => void login()}>
+            Přihlásit se
+          </button>
+        )}
       </header>
 
-      {auth.status === 'loading' && <p className="muted">Načítám…</p>}
+      {(auth.status === 'loading' || state.status === 'loading') && <p className="muted">Načítám…</p>}
 
-      {auth.status === 'signedOut' && (
+      {state.status === 'none' && (
         <section className="card stack">
           <p>Přihlas se svým osobním účtem Microsoft.</p>
           <p className="muted">Aplikace uvidí jen svou vlastní složku v OneDrivu, nic jiného.</p>
-          {auth.error && <p className="warn">{auth.error}</p>}
+          {auth.status === 'signedOut' && auth.error && <p className="warn">{auth.error}</p>}
           <button className="btn btn-primary" onClick={() => void login()}>
             Přihlásit se
           </button>
         </section>
       )}
 
-      {auth.status === 'signedIn' && <SignedIn account={auth.account} />}
+      {state.status === 'missing' && <FirstRun createEmpty={createEmpty} createFromFile={createFromFile} />}
+
+      {state.status === 'invalid' && (
+        <section className="card stack">
+          <ErrorList title="Soubor cashflow-data.json v OneDrivu má chyby:" errors={state.errors} />
+          <p className="muted">Oprav ho ve složce Aplikace/Cashflow v OneDrivu a načti znovu.</p>
+          <button className="btn btn-ghost" onClick={reload}>
+            Načíst znovu
+          </button>
+        </section>
+      )}
+
+      {state.status === 'error' && (
+        <section className="card stack">
+          <p className="warn">{state.message}</p>
+          <button className="btn btn-ghost" onClick={reload}>
+            Zkusit znovu
+          </button>
+        </section>
+      )}
+
+      {state.status === 'ready' && (
+        <DataSummary data={state.data} origin={state.origin} cachedAt={state.cachedAt} signedIn={signedIn === true} />
+      )}
     </main>
-  )
-}
-
-function SignedIn({ account }: { account: AccountInfo }) {
-  const [graph, setGraph] = useState<'checking' | 'ok' | 'error'>('checking')
-
-  useEffect(() => {
-    graphGet('/me?$select=id')
-      .then(() => setGraph('ok'))
-      .catch(() => setGraph('error'))
-  }, [])
-
-  return (
-    <section className="card stack">
-      <p>
-        Přihlášen jako <strong>{account.name || account.username}</strong>
-      </p>
-      {graph === 'checking' && <p className="muted">Ověřuji spojení s Microsoftem…</p>}
-      {graph === 'ok' && <p className="plus">✓ Spojení s Microsoft Graph funguje.</p>}
-      {graph === 'error' && <p className="warn">Spojení s Microsoft Graph selhalo.</p>}
-      <p className="muted">Další krok: data v OneDrivu.</p>
-    </section>
   )
 }

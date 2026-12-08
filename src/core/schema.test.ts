@@ -1,0 +1,97 @@
+import { describe, expect, it } from 'vitest'
+import { describePath, parseCashflowData, serializeCashflowData } from './schema.ts'
+
+// Jen fiktivní data.
+const minimal = { version: 1 }
+
+const withAccount = {
+  version: 1,
+  accounts: [
+    {
+      id: 'ucet-1',
+      name: 'Testovací účet',
+      scope: 'osobni',
+      kind: 'bezny',
+      currency: 'CZK',
+      balance: 1000,
+      updatedAt: null,
+    },
+  ],
+}
+
+describe('parseCashflowData', () => {
+  it('načte minimální soubor a doplní chybějící části', () => {
+    const result = parseCashflowData(JSON.stringify(minimal))
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.data.accounts).toEqual([])
+    expect(result.data.budgets).toEqual({})
+    expect(result.data.settings).toMatchObject({ baseCurrency: 'CZK', assumedReturn: 0.07, vatRate: 0.21, vatPayer: true })
+  })
+
+  it('zachová neznámá pole na všech úrovních', () => {
+    const input = {
+      ...withAccount,
+      budouciPole: { cokoliv: 1 },
+      accounts: [{ ...withAccount.accounts[0], poznamkaNavic: 'ahoj' }],
+    }
+    const result = parseCashflowData(JSON.stringify(input))
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    const reloaded = JSON.parse(serializeCashflowData(result.data))
+    expect(reloaded.budouciPole).toEqual({ cokoliv: 1 })
+    expect(reloaded.accounts[0].poznamkaNavic).toBe('ahoj')
+  })
+
+  it('neplatný JSON ohlásí srozumitelně', () => {
+    expect(parseCashflowData('{ tohle není json')).toEqual({ ok: false, errors: ['Soubor není platný JSON.'] })
+  })
+
+  it('chybný typ ohlásí česky i s místem v souboru', () => {
+    const input = { ...withAccount, accounts: [{ ...withAccount.accounts[0], balance: 'tisíc' }] }
+    const result = parseCashflowData(JSON.stringify(input))
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect(result.errors).toHaveLength(1)
+    expect(result.errors[0]).toMatch(/^Účty › položka 1 › balance: Neplatný vstup/)
+  })
+
+  it('chybějící povinné pole ohlásí lidsky', () => {
+    const { balance: _vynechano, ...bezZustatku } = withAccount.accounts[0]
+    const result = parseCashflowData(JSON.stringify({ ...withAccount, accounts: [bezZustatku] }))
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect(result.errors).toEqual(['Účty › položka 1 › balance: chybí povinná hodnota (číslo)'])
+  })
+
+  it('neznámou hodnotu výčtu ohlásí s povolenými možnostmi', () => {
+    const input = { ...withAccount, accounts: [{ ...withAccount.accounts[0], kind: 'kreditka' }] }
+    const result = parseCashflowData(JSON.stringify(input))
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect(result.errors[0]).toContain('bezny')
+  })
+
+  it('odmítne jinou verzi souboru', () => {
+    const result = parseCashflowData(JSON.stringify({ version: 2 }))
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect(result.errors[0]).toMatch(/^Verze:/)
+  })
+
+  it('dlouhý seznam chyb zkrátí', () => {
+    const accounts = Array.from({ length: 15 }, () => ({ id: 'x' }))
+    const result = parseCashflowData(JSON.stringify({ version: 1, accounts }))
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect(result.errors).toHaveLength(11)
+    expect(result.errors[10]).toMatch(/^…a dalších \d+ chyb\.$/)
+  })
+})
+
+describe('describePath', () => {
+  it('přeloží sekci a očísluje položky od jedničky', () => {
+    expect(describePath(['assets', 0, 'currentValue'])).toBe('Aktiva › položka 1 › currentValue')
+    expect(describePath([])).toBe('Soubor')
+  })
+})

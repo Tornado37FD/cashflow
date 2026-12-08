@@ -13,7 +13,8 @@ const CSP = [
   "font-src 'self'",
   "manifest-src 'self'",
   "worker-src 'self'",
-  "connect-src 'self' https://login.microsoftonline.com https://graph.microsoft.com",
+  // OneDrive posílá obsah souborů z vlastních adres (dnes microsoftpersonalcontent.com, dřív files.1drv.com).
+  "connect-src 'self' https://login.microsoftonline.com https://graph.microsoft.com https://my.microsoftpersonalcontent.com https://*.files.1drv.com",
   // Tiché přihlášení MSAL běží ve skrytém iframu.
   "frame-src https://login.microsoftonline.com https://login.live.com",
   "base-uri 'none'",
