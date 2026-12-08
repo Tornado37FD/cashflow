@@ -1,13 +1,53 @@
 import react from '@vitejs/plugin-react'
+import type { Plugin } from 'vite'
 import { VitePWA } from 'vite-plugin-pwa'
 import { defineConfig } from 'vitest/config'
+
+// Přísná CSP (SPEC.md, sekce 2): jen vlastní soubory, přihlášení Microsoftu a Graph.
+// Vkládá se jen do produkčního buildu – vývojový server Vite potřebuje inline skripty.
+const CSP = [
+  "default-src 'none'",
+  "script-src 'self'",
+  "style-src 'self'",
+  "img-src 'self'",
+  "font-src 'self'",
+  "manifest-src 'self'",
+  "worker-src 'self'",
+  "connect-src 'self' https://login.microsoftonline.com https://graph.microsoft.com",
+  // Tiché přihlášení MSAL běží ve skrytém iframu.
+  "frame-src https://login.microsoftonline.com https://login.live.com",
+  "base-uri 'none'",
+  "form-action 'none'",
+  "object-src 'none'",
+].join('; ')
+
+function contentSecurityPolicy(): Plugin {
+  return {
+    name: 'cashflow-csp',
+    apply: 'build',
+    transformIndexHtml: () => [
+      {
+        tag: 'meta',
+        attrs: { 'http-equiv': 'Content-Security-Policy', content: CSP },
+        injectTo: 'head-prepend',
+      },
+    ],
+  }
+}
 
 // https://vite.dev/config/
 export default defineConfig({
   // Relativní cesty: aplikace poběží na GitHub Pages pod libovolným názvem repa.
   base: './',
+  build: {
+    rolldownOptions: {
+      // redirect.html = návratová stránka po přihlášení (MSAL 5 redirect bridge).
+      input: { main: 'index.html', redirect: 'redirect.html' },
+    },
+  },
   plugins: [
     react(),
+    contentSecurityPolicy(),
     VitePWA({
       registerType: 'autoUpdate',
       includeManifestIcons: false, // ikony už pokrývá globPatterns níž
@@ -31,6 +71,9 @@ export default defineConfig({
       workbox: {
         // Offline: kód, styly, ikony a jen latinková písma (čeština je v latin-ext).
         globPatterns: ['**/*.{js,css,html,svg,png}', '**/*-latin-*.woff2', '**/*-latin-ext-*.woff2'],
+        // Návratová stránka přihlášení musí jít vždy ze sítě, nikdy z offline cache.
+        globIgnores: ['redirect.html'],
+        navigateFallbackDenylist: [/redirect\.html/],
       },
     }),
   ],

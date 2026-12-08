@@ -4,8 +4,8 @@
     {
       "name": "cashflow-preview",
       "runtimeExecutable": "C:\\Program Files\\nodejs\\npm.cmd",
-      "runtimeArgs": ["run", "preview", "--", "--port", "4173", "--strictPort"],
-      "port": 4173
+      "runtimeArgs": ["run", "preview", "--", "--port", "5173", "--strictPort"],
+      "port": 5173
     }
   ]
 }

@@ -71,3 +71,44 @@ h3 {
 .minus {
   color: var(--minus);
 }
+
+.warn {
+  color: var(--warn);
+}
+
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.stack {
+  display: grid;
+  gap: 12px;
+}
+
+.stack > p {
+  margin: 0;
+}
+
+.btn {
+  min-height: var(--touch);
+  padding: 0 20px;
+  border-radius: 14px;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.btn-primary {
+  background: var(--plus);
+  color: var(--bg);
+  border: none;
+}
+
+.btn-ghost {
+  background: transparent;
+  color: var(--muted);
+  border: 1px solid var(--border-strong);
+}
