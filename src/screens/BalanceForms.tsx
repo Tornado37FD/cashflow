@@ -1,8 +1,10 @@
 // Formuláře Rozvahy: účet, aktivum, závazek, rezerva.
 import { useState } from 'react'
 import { assetMonthly, isoDate, newId, removeItem, upsertItem } from '../core/edit.ts'
-import { amountToInput } from '../core/format.ts'
+import { amountToInput, formatCzkValue, formatIsoDate } from '../core/format.ts'
+import { METALS } from '../core/market.ts'
 import { setRate } from '../core/rates.ts'
+import { setStockKey, stockKey } from '../data/market.ts'
 import type { Account, Asset, CashflowData, Liability, Reserve } from '../core/schema.ts'
 import { ACCOUNT_KINDS, ASSET_CLASSES, ASSET_GROUPS, CURRENCIES, SCOPES, dropUndefined, optionalAmount, requireAmount, requireName } from './forms.ts'
 import { Check, Field, FieldGroup, FormSheet, Segmented, type Commit } from './ui.tsx'
@@ -94,6 +96,14 @@ export function RateForm({ data, commit, onClose, currency }: Base & { currency:
   )
 }
 
+const METAL_NAMES: Record<(typeof METALS)[number], string> = { XAU: 'Zlato', XAG: 'Stříbro', XPT: 'Platina', XPD: 'Palladium' }
+const UNITS = [
+  { id: 'g', label: 'Gramy' },
+  { id: 'oz', label: 'Trojské unce' },
+] as const
+// Druhy aktiv, u kterých jde cenu stahovat (core/market.ts).
+const PRICED: Asset['class'][] = ['akcie', 'krypto', 'kov', 'mince']
+
 export function AssetForm({ data, commit, onClose, item, group: initialGroup }: Base & { item?: Asset; group?: Asset['group'] }) {
   const [name, setName] = useState(item?.name ?? '')
   const [group, setGroup] = useState(item?.group ?? initialGroup ?? 'roste')
@@ -104,27 +114,44 @@ export function AssetForm({ data, commit, onClose, item, group: initialGroup }: 
   const [metal, setMetal] = useState(amountToInput(item?.metalValue))
   const [premium, setPremium] = useState(amountToInput(item?.premium))
   const [liquid, setLiquid] = useState(item?.liquid ?? false)
+  // Automatická cena (SPEC.md, sekce 9): kusy × cena z internetu, jinak hodnota ručně.
+  const [auto, setAuto] = useState(item?.priceSource === 'auto')
+  const [ticker, setTicker] = useState(item?.ticker ?? '')
+  const [quantity, setQuantity] = useState(amountToInput(item?.quantity))
+  const [unit, setUnit] = useState<'g' | 'oz'>(item?.unit === 'oz' ? 'oz' : 'g')
+  const [priceCurrency, setPriceCurrency] = useState<Account['currency']>(item?.currency === 'EUR' || item?.currency === 'CZK' ? item.currency : 'USD')
   const purchaseCurrency = item?.purchaseCurrency && item.purchaseCurrency !== 'CZK' ? item.purchaseCurrency : 'Kč'
+  const metalClass = assetClass === 'kov' || assetClass === 'mince'
+  const isAuto = auto && PRICED.includes(assetClass)
+  const metalTicker = (METALS as readonly string[]).includes(ticker.toUpperCase()) ? ticker.toUpperCase() : 'XAU'
 
   const submit = async () => {
-    const currentValue = requireAmount(value, 'Hodnota')
-    const changed = !item || item.currentValue !== currentValue
     const coin = assetClass === 'mince'
+    const pieces = isAuto ? requireAmount(quantity, metalClass ? 'Hmotnost' : 'Počet kusů') : optionalAmount(quantity, 'Počet kusů')
+    if (isAuto && !(pieces && pieces > 0)) throw new Error(metalClass ? 'Hmotnost: zadej, kolik kovu máš.' : 'Počet kusů: zadej, kolik kusů máš.')
+    const code = isAuto ? (metalClass ? metalTicker : ticker.trim().toUpperCase()) : ticker.trim() || undefined
+    if (isAuto && !code) throw new Error(assetClass === 'krypto' ? 'Symbol: zadej třeba BTC.' : 'Ticker: zadej třeba AAPL.')
+    // U automatické ceny hodnotu dopočítá stažení cen hned po uložení.
+    const currentValue = isAuto ? (item?.currentValue ?? 0) : requireAmount(value, 'Hodnota')
+    const changed = !item || item.currentValue !== currentValue
     const asset: Asset = dropUndefined({
       ...item,
       id: item?.id ?? newId('aktivum'),
       name: requireName(name),
       group,
       class: assetClass,
-      currency: item?.currency ?? 'CZK',
+      currency: isAuto && assetClass === 'akcie' ? priceCurrency : (item?.currency ?? 'CZK'),
+      ticker: code,
+      quantity: pieces,
+      unit: metalClass && pieces ? unit : item?.unit,
       currentValue,
       purchaseValue: optionalAmount(purchase, 'Nákupní cena'),
       monthlyCashflow: assetMonthly(group, optionalAmount(monthly, 'Měsíčně') ?? 0),
-      metalValue: coin ? optionalAmount(metal, 'Cena kovu') : item?.metalValue,
+      metalValue: coin && !isAuto ? optionalAmount(metal, 'Cena kovu') : item?.metalValue,
       premium: coin ? optionalAmount(premium, 'Prémie') : item?.premium,
       liquid,
-      priceSource: changed ? 'rucne' : (item?.priceSource ?? 'rucne'),
-      updatedAt: changed ? isoDate(new Date()) : (item?.updatedAt ?? null),
+      priceSource: isAuto ? 'auto' : 'rucne',
+      updatedAt: isAuto ? (item?.updatedAt ?? null) : changed ? isoDate(new Date()) : (item?.updatedAt ?? null),
     })
     await commit(upsertItem(data, 'assets', asset))
   }
@@ -156,9 +183,53 @@ export function AssetForm({ data, commit, onClose, item, group: initialGroup }: 
           ))}
         </select>
       </Field>
-      <Field label="Současná hodnota (Kč)">
-        <input className="input num" inputMode="decimal" value={value} onChange={(e) => setValue(e.target.value)} placeholder="0" />
-      </Field>
+      {PRICED.includes(assetClass) && <Check label="Cenu stahovat z internetu" checked={auto} onChange={setAuto} />}
+      {isAuto && assetClass === 'akcie' && (
+        <>
+          <Field label="Ticker" hint="Jak ho zná Alpha Vantage: AAPL, u evropských burz s příponou, třeba VWCE.DEX (Xetra).">
+            <input className="input" value={ticker} onChange={(e) => setTicker(e.target.value)} placeholder="AAPL" autoCapitalize="characters" />
+          </Field>
+          <FieldGroup label="Měna ceny">
+            <Segmented label="Měna ceny" options={CURRENCIES} value={priceCurrency} onChange={setPriceCurrency} />
+          </FieldGroup>
+          {!stockKey() && <p className="hint warn">Bez klíče se ceny akcií nestahují. Zadáš ho v Rozvaze › Účetně › Kurzy a ceny.</p>}
+        </>
+      )}
+      {isAuto && assetClass === 'krypto' && (
+        <Field label="Symbol" hint="BTC, ETH, SOL… Ceny z CoinGecko.">
+          <input className="input" value={ticker} onChange={(e) => setTicker(e.target.value)} placeholder="BTC" autoCapitalize="characters" />
+        </Field>
+      )}
+      {isAuto && metalClass && (
+        <>
+          <Field label="Kov">
+            <select className="input" value={metalTicker} onChange={(e) => setTicker(e.target.value)}>
+              {METALS.map((m) => (
+                <option key={m} value={m}>
+                  {METAL_NAMES[m]}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <FieldGroup label="Jednotka">
+            <Segmented label="Jednotka" options={[...UNITS]} value={unit} onChange={setUnit} />
+          </FieldGroup>
+        </>
+      )}
+      {isAuto && (
+        <Field label={metalClass ? `Hmotnost ryzího kovu (${unit === 'oz' ? 'trojské unce' : 'g'})` : 'Počet kusů'} hint={metalClass ? 'Spotová cena z gold-api.com, přepočet kurzem USD.' : undefined}>
+          <input className="input num" inputMode="decimal" value={quantity} onChange={(e) => setQuantity(e.target.value)} placeholder="0" />
+        </Field>
+      )}
+      {isAuto ? (
+        <p className="hint">
+          {item?.updatedAt ? `Hodnota ${formatCzkValue(item.currentValue)} podle ceny z ${formatIsoDate(item.updatedAt)}. ` : ''}Cena se stáhne po uložení a pak jednou denně.
+        </p>
+      ) : (
+        <Field label="Současná hodnota (Kč)">
+          <input className="input num" inputMode="decimal" value={value} onChange={(e) => setValue(e.target.value)} placeholder="0" />
+        </Field>
+      )}
       {group !== 'roste' && (
         <Field
           label={group === 'nosi' ? 'Kolik ti nosí měsíčně (Kč)' : 'Kolik tě stojí měsíčně (Kč)'}
@@ -172,15 +243,33 @@ export function AssetForm({ data, commit, onClose, item, group: initialGroup }: 
       </Field>
       {assetClass === 'mince' && (
         <>
-          <Field label="Cena kovu (Kč, nepovinné)">
-            <input className="input num" inputMode="decimal" value={metal} onChange={(e) => setMetal(e.target.value)} />
-          </Field>
+          {!isAuto && (
+            <Field label="Cena kovu (Kč, nepovinné)">
+              <input className="input num" inputMode="decimal" value={metal} onChange={(e) => setMetal(e.target.value)} />
+            </Field>
+          )}
           <Field label="Sběratelská prémie (Kč, nepovinné)">
             <input className="input num" inputMode="decimal" value={premium} onChange={(e) => setPremium(e.target.value)} />
           </Field>
         </>
       )}
       <Check label="Dá se rychle prodat" checked={liquid} onChange={setLiquid} />
+    </FormSheet>
+  )
+}
+
+/** Klíč k Alpha Vantage pro ceny akcií. Ukládá se jen v tomhle zařízení (SPEC.md, sekce 9). */
+export function StockKeyForm({ onClose, onSaved }: { onClose: () => void; onSaved: () => Promise<void> }) {
+  const [key, setKey] = useState(stockKey())
+  const submit = async () => {
+    setStockKey(key.trim())
+    await onSaved().catch(() => undefined)
+  }
+  return (
+    <FormSheet title="Klíč pro ceny akcií" onClose={onClose} onSubmit={submit}>
+      <Field label="Klíč Alpha Vantage" hint="Zdarma na alphavantage.co (Get free API key, stačí e-mail). Uloží se jen v tomhle zařízení, ne do dat na OneDrivu. Prázdné = smazat.">
+        <input className="input" value={key} onChange={(e) => setKey(e.target.value)} autoComplete="off" spellCheck={false} />
+      </Field>
     </FormSheet>
   )
 }

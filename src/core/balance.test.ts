@@ -40,11 +40,16 @@ const data = cashflowDataSchema.parse({
 })
 
 describe('assetGain', () => {
-  it('zisk i ztráta v procentech, bez nákupní ceny nebo v cizí měně null', () => {
-    expect(assetGain(asset({ id: 'a', group: 'roste', currentValue: 120, purchaseValue: 100 }))).toEqual({ gain: 20, pct: 0.2 })
-    expect(assetGain(asset({ id: 'b', group: 'roste', currentValue: 90, purchaseValue: 100 }))).toEqual({ gain: -10, pct: -0.1 })
-    expect(assetGain(asset({ id: 'c', group: 'roste', currentValue: 90 }))).toBeNull()
-    expect(assetGain(asset({ id: 'd', group: 'roste', currentValue: 90, purchaseValue: 10, purchaseCurrency: 'USD' }))).toBeNull()
+  it('zisk i ztráta v procentech, bez nákupní ceny nebo bez kurzu null', () => {
+    expect(assetGain(data, asset({ id: 'a', group: 'roste', currentValue: 120, purchaseValue: 100 }))).toEqual({ gain: 20, pct: 0.2 })
+    expect(assetGain(data, asset({ id: 'b', group: 'roste', currentValue: 90, purchaseValue: 100 }))).toEqual({ gain: -10, pct: -0.1 })
+    expect(assetGain(data, asset({ id: 'c', group: 'roste', currentValue: 90 }))).toBeNull()
+    expect(assetGain(data, asset({ id: 'd', group: 'roste', currentValue: 90, purchaseValue: 10, purchaseCurrency: 'USD' }))).toBeNull()
+  })
+
+  it('nákupní cenu v cizí měně přepočte kurzem', () => {
+    const withUsd = { ...data, settings: { ...data.settings, rates: { USD: { rate: 20, date: '2026-12-08' } } } }
+    expect(assetGain(withUsd, asset({ id: 'd', group: 'roste', currentValue: 300, purchaseValue: 10, purchaseCurrency: 'USD' }))).toEqual({ gain: 100, pct: 0.5 })
   })
 })
 

@@ -1,17 +1,20 @@
 // Rozvaha (SPEC.md, sekce 5.3): pohled podle Kiyosakiho a účetní pohled.
 import { netWorth, type NetWorth } from './calc.ts'
+import { rateOf } from './rates.ts'
 import type { Account, Asset, CashflowData, Liability, Reserve } from './schema.ts'
 
 const sum = (values: number[]) => values.reduce((total, v) => total + v, 0)
 
 export type Gain = { gain: number; pct: number } | null
 
-/** Zisk/ztráta vůči nákupní ceně. Jen když je nákupní cena v Kč (cizí měny přijdou s kurzy ve fázi 3). */
-export function assetGain(a: Asset): Gain {
+/** Zisk/ztráta vůči nákupní ceně. Nákupní cena v cizí měně se přepočte dnešním kurzem, bez kurzu null. */
+export function assetGain(data: CashflowData, a: Asset): Gain {
   if (a.purchaseValue === undefined || a.purchaseValue <= 0) return null
-  if (a.purchaseCurrency && a.purchaseCurrency !== 'CZK') return null
-  const gain = a.currentValue - a.purchaseValue
-  return { gain, pct: gain / a.purchaseValue }
+  const rate = rateOf(data, a.purchaseCurrency ?? 'CZK')
+  if (rate === null) return null
+  const purchase = a.purchaseValue * rate
+  const gain = a.currentValue - purchase
+  return { gain, pct: gain / purchase }
 }
 
 export type DrainRow =
@@ -39,7 +42,7 @@ export function kiyosaki(data: CashflowData): Kiyosaki {
   const drainAssets = data.assets.filter((a) => a.group === 'bere')
   const drainIds = new Set(drainAssets.map((a) => a.id))
 
-  const growthRows = growthAssets.map((asset) => ({ asset, gain: assetGain(asset) }))
+  const growthRows = growthAssets.map((asset) => ({ asset, gain: assetGain(data, asset) }))
   const withGain = growthRows.filter((r) => r.gain !== null)
   const purchase = sum(withGain.map((r) => r.asset.purchaseValue ?? 0))
   const totalGain = sum(withGain.map((r) => r.gain?.gain ?? 0))

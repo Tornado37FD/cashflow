@@ -16,14 +16,6 @@ export function toCzk(data: CashflowData, amount: number, currency: string): num
   return rate === null ? null : amount * rate
 }
 
-/** Cizí měny, které jsou v datech (účty a platby), seřazené. */
-export function foreignCurrencies(data: CashflowData): string[] {
-  const all = new Set<string>()
-  for (const a of data.accounts) if (a.currency !== 'CZK') all.add(a.currency)
-  for (const t of data.transactions) if (t.currency !== 'CZK') all.add(t.currency)
-  return [...all].sort()
-}
-
 /** Uloží ručně zadaný kurz s datem zadání ('RRRR-MM-DD'). */
 export function setRate(data: CashflowData, currency: string, rate: number, date: string): CashflowData {
   return { ...data, settings: { ...data.settings, rates: { ...data.settings.rates, [currency]: { rate, date, source: 'rucne' } } } }

@@ -2,12 +2,14 @@
 import { useState } from 'react'
 import { accounting, kiyosaki } from '../core/balance.ts'
 import { formatChange, formatCzk, formatCzkValue, formatIsoDate, formatMoney, formatMonth, formatRate, plural } from '../core/format.ts'
-import { foreignCurrencies, rateOf, toCzk } from '../core/rates.ts'
+import { rateOf, toCzk } from '../core/rates.ts'
 import { receivables } from '../core/receivables.ts'
 import { netWorthHistory } from '../core/history.ts'
+import { neededCurrencies, priceKey } from '../core/market.ts'
+import { stockKey } from '../data/market.ts'
 import { isoDate } from '../core/edit.ts'
 import type { Account, Asset, CashflowData, Liability, Reserve } from '../core/schema.ts'
-import { AccountForm, AssetForm, LiabilityForm, RateForm, ReserveForm } from './BalanceForms.tsx'
+import { AccountForm, AssetForm, LiabilityForm, RateForm, ReserveForm, StockKeyForm } from './BalanceForms.tsx'
 import { MonthChart } from './MonthChart.tsx'
 import { ACCOUNT_KINDS, groupLabel, scopeLabel } from './forms.ts'
 import { AddButton, Row, Segmented, type Commit } from './ui.tsx'
@@ -21,12 +23,13 @@ type Editing =
   | { type: 'liability'; item?: Liability }
   | { type: 'reserve'; item?: Reserve }
   | { type: 'rate'; currency: string }
+  | { type: 'stockKey' }
 
-type Props = { data: CashflowData; canEdit: boolean; commit: Commit }
+type Props = { data: CashflowData; canEdit: boolean; commit: Commit; onRefreshMarket: () => Promise<void> }
 
 const perMonth = (n: number) => `${formatCzk(n)}/měs`
 
-export function BalanceSheet({ data, canEdit, commit }: Props) {
+export function BalanceSheet({ data, canEdit, commit, onRefreshMarket }: Props) {
   const [mode, setMode] = useState<Mode>('kiyosaki')
   const [editing, setEditing] = useState<Editing | null>(null)
   const add = (e: Editing) => () => setEditing(e)
@@ -45,7 +48,7 @@ export function BalanceSheet({ data, canEdit, commit }: Props) {
         value={mode}
         onChange={setMode}
       />
-      {mode === 'kiyosaki' ? <KiyosakiView data={data} edit={edit} add={add} canEdit={canEdit} /> : <AccountingView data={data} edit={edit} add={add} canEdit={canEdit} />}
+      {mode === 'kiyosaki' ? <KiyosakiView data={data} edit={edit} add={add} canEdit={canEdit} /> : <AccountingView data={data} edit={edit} add={add} canEdit={canEdit} onRefreshMarket={onRefreshMarket} />}
       <NetWorthHistory data={data} />
 
       {editing?.type === 'account' && <AccountForm {...form} item={editing.item} />}
@@ -53,6 +56,7 @@ export function BalanceSheet({ data, canEdit, commit }: Props) {
       {editing?.type === 'liability' && <LiabilityForm {...form} item={editing.item} />}
       {editing?.type === 'reserve' && <ReserveForm {...form} item={editing.item} />}
       {editing?.type === 'rate' && <RateForm {...form} currency={editing.currency} />}
+      {editing?.type === 'stockKey' && <StockKeyForm onClose={close} onSaved={onRefreshMarket} />}
     </>
   )
 }
@@ -86,7 +90,13 @@ function NetWorthHistory({ data }: { data: CashflowData }) {
   )
 }
 
-type ViewProps = { data: CashflowData; canEdit: boolean; edit: (e: Editing) => (() => void) | undefined; add: (e: Editing) => () => void }
+type ViewProps = {
+  data: CashflowData
+  canEdit: boolean
+  edit: (e: Editing) => (() => void) | undefined
+  add: (e: Editing) => () => void
+  onRefreshMarket?: () => Promise<void>
+}
 
 function CardHead({ title, value, valueClass, sub }: { title: string; value?: string; valueClass?: string; sub?: string }) {
   return (
@@ -242,12 +252,20 @@ function Receivables({ data, today }: { data: CashflowData; today: Date }) {
 
 const kindLabel = (kind: Account['kind']) => ACCOUNT_KINDS.find((o) => o.id === kind)?.label.toLowerCase() ?? kind
 
-function AccountingView({ data, canEdit, edit, add }: ViewProps) {
+function AccountingView({ data, canEdit, edit, add, onRefreshMarket }: ViewProps) {
   const [today] = useState(() => new Date())
+  const [refreshing, setRefreshing] = useState(false)
+  const autoAssets = data.assets.filter((asset) => priceKey(asset))
+  const hasStocks = data.assets.some((asset) => asset.class === 'akcie' && asset.priceSource === 'auto')
+  const refresh = async () => {
+    setRefreshing(true)
+    await onRefreshMarket?.().catch(() => undefined)
+    setRefreshing(false)
+  }
   const a = accounting(data)
   const w = a.netWorth
   const firmReserves = a.reserves.filter((r) => r.scope === 'firma')
-  const currencies = foreignCurrencies(data)
+  const currencies = neededCurrencies(data) // i USD pro ceny kovů
   const inCzk = (acc: Account) => (acc.currency === 'CZK' ? null : toCzk(data, acc.balance, acc.currency))
 
   return (
@@ -273,9 +291,9 @@ function AccountingView({ data, canEdit, edit, add }: ViewProps) {
           {a.accounts.length === 0 && <p className="hint">Zatím žádný účet.</p>}
         </div>
         {canEdit && <AddButton label="Přidat účet" onClick={add({ type: 'account' })} />}
-        {currencies.length > 0 && (
+        {(currencies.length > 0 || autoAssets.length > 0 || hasStocks) && (
           <>
-            <h3 className="subhead">Kurzy</h3>
+            <h3 className="subhead">Kurzy a ceny</h3>
             <div className="list">
               {currencies.map((currency) => {
                 const entry = data.settings.rates?.[currency]
@@ -295,15 +313,35 @@ function AccountingView({ data, canEdit, edit, add }: ViewProps) {
                   />
                 )
               })}
+              {hasStocks && (
+                <Row
+                  title="Klíč pro ceny akcií"
+                  sub={stockKey() ? 'Alpha Vantage, uložený jen v tomhle zařízení' : 'Bez klíče se ceny akcií nestahují.'}
+                  value={canEdit ? (stockKey() ? 'Změnit' : 'Zadat') : undefined}
+                  valueClass={stockKey() ? 'muted' : 'warn'}
+                  onClick={edit({ type: 'stockKey' })}
+                />
+              )}
             </div>
-            <p className="hint">Kurzy ECB se stahují samy jednou denně. Ručně zadaný kurz platí, dokud ECB nevydá novější.</p>
+            <p className="hint">Kurzy ECB a ceny aktiv se stahují samy jednou denně. Ručně zadaný kurz platí, dokud ECB nevydá novější.</p>
+            {canEdit && (
+              <button className="btn btn-ghost" disabled={refreshing} onClick={() => void refresh()}>
+                {refreshing ? 'Stahuju…' : 'Stáhnout ceny a kurzy teď'}
+              </button>
+            )}
           </>
         )}
         {data.invoices.length > 0 && <Receivables data={data} today={today} />}
         <h3 className="subhead">Aktiva</h3>
         <div className="list">
           {a.assets.map((asset) => (
-            <Row key={asset.id} title={asset.name} sub={groupLabel[asset.group]} value={formatCzkValue(asset.currentValue)} onClick={edit({ type: 'asset', item: asset })} />
+            <Row
+              key={asset.id}
+              title={asset.name}
+              sub={[groupLabel[asset.group], priceKey(asset) && (asset.updatedAt ? `cena${NBSP}${formatIsoDate(asset.updatedAt)}` : 'cena se stahuje')].filter(Boolean).join(' · ')}
+              value={formatCzkValue(asset.currentValue)}
+              onClick={edit({ type: 'asset', item: asset })}
+            />
           ))}
           {a.assets.length === 0 && <p className="hint">Zatím žádné aktivum.</p>}
         </div>

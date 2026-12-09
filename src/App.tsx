@@ -7,6 +7,7 @@ import { formatDate } from './core/format.ts'
 import { takeSnapshot } from './core/history.ts'
 import { syncInvoices } from './core/invoices.ts'
 import type { CashflowData } from './core/schema.ts'
+import { marketSignature } from './core/market.ts'
 import { fetchMarket, markMarketChecked, marketCheckedToday } from './data/market.ts'
 import { ConflictError } from './data/onedrive.ts'
 import { useCashflowData } from './data/useCashflowData.ts'
@@ -56,23 +57,37 @@ export default function App() {
     [save],
   )
 
-  // Kurzy (a ceny aktiv) jednou denně, jen když jde ukládat. Zapíšou se do dat platných po stažení.
+  // Kurzy a ceny aktiv (core/market.ts): jednou denně a hned po změně aktiv s automatickou cenou,
+  // jen když jde ukládat. Zapíšou se do dat platných po stažení (mezitím se mohla změnit).
   const latest = useRef<CashflowData | null>(null)
   useEffect(() => {
     latest.current = state.status === 'ready' ? state.data : null
   })
-  const online = state.status === 'ready' && state.origin === 'onedrive'
-  useEffect(() => {
-    const today = isoDate(new Date())
-    if (!online || !latest.current || marketCheckedToday(today)) return
-    void fetchMarket(latest.current).then(async (update) => {
+  const refreshing = useRef(false)
+  const refreshMarket = useCallback(async () => {
+    const data = latest.current
+    if (!data || refreshing.current) return
+    refreshing.current = true
+    try {
+      const update = await fetchMarket(data)
       const current = latest.current
       if (!update || !current) return
-      markMarketChecked(today)
+      markMarketChecked(isoDate(new Date()))
       const next = update(current)
-      if (next !== current) await commit(next).catch(() => undefined)
-    })
-  }, [online, commit])
+      if (next !== current) await commit(next)
+    } finally {
+      refreshing.current = false
+    }
+  }, [commit])
+  const online = state.status === 'ready' && state.origin === 'onedrive'
+  const signature = state.status === 'ready' ? marketSignature(state.data) : ''
+  const lastSignature = useRef<string | null>(null)
+  useEffect(() => {
+    if (!online) return
+    const changed = lastSignature.current !== null && lastSignature.current !== signature
+    lastSignature.current = signature
+    if (changed || !marketCheckedToday(isoDate(new Date()))) void refreshMarket().catch(() => undefined)
+  }, [online, signature, refreshMarket])
 
   const openTab = (next: Tab) => {
     setTab(next)
@@ -144,7 +159,7 @@ export default function App() {
           {tab === 'prehled' && (
             <Overview data={state.data} view={view} onViewChange={setView} canEdit={canEdit} commit={commit} onOpenImport={() => openTab('import')} />
           )}
-          {tab === 'rozvaha' && <BalanceSheet data={state.data} canEdit={canEdit} commit={commit} />}
+          {tab === 'rozvaha' && <BalanceSheet data={state.data} canEdit={canEdit} commit={commit} onRefreshMarket={refreshMarket} />}
           {tab === 'subskripce' && <RecurringScreen data={state.data} view={view} onViewChange={setView} canEdit={canEdit} commit={commit} />}
           {tab === 'import' && <ImportScreen data={state.data} canEdit={canEdit} commit={commit} />}
           <BottomNav tab={tab} onChange={openTab} />

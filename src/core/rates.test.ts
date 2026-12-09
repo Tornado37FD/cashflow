@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { foreignCurrencies, rateOf, setRate, toCzk } from './rates.ts'
+import { rateOf, setRate, toCzk } from './rates.ts'
 import { cashflowDataSchema } from './schema.ts'
 
 // Fiktivní účty a kurzy.
@@ -29,9 +29,5 @@ describe('kurzy', () => {
 
   it('nulový nebo záporný kurz se nebere', () => {
     expect(rateOf(setRate(data, 'EUR', 0, '2026-12-09'), 'EUR')).toBeNull()
-  })
-
-  it('cizí měny z účtů i plateb', () => {
-    expect(foreignCurrencies(data)).toEqual(['EUR', 'USD'])
   })
 })
