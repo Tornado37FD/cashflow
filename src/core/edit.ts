@@ -72,7 +72,8 @@ export type QuickEntry = {
   scope?: Scope // jinak podle kategorie
 }
 
-const findCashAccount = (data: CashflowData) =>
+/** Účet „Hotovost CZK“ (peněženka). */
+export const findCashAccount = (data: CashflowData) =>
   data.accounts.find((a) => a.kind === 'hotovost' && a.currency === 'CZK')
 
 /**

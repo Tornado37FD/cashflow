@@ -3,9 +3,10 @@
 import { useRef, useState, type ChangeEvent } from 'react'
 import { decodeText, readAirBankCsv, type BankFilePart } from '../core/airbank.ts'
 import { findCategory } from '../core/calc.ts'
+import { cashCountDue, countCash } from '../core/cash.ts'
 import { detectRecurring } from '../core/detection.ts'
-import { isoDate } from '../core/edit.ts'
-import { formatAmount, formatDate, plural, pluralForm } from '../core/format.ts'
+import { findCashAccount, isoDate } from '../core/edit.ts'
+import { formatAmount, formatCzkValue, formatDate, formatIsoDate, parseAmount, plural, pluralForm } from '../core/format.ts'
 import { applyImport, candidateAccounts, importedSummary, matchAccount, previewPart, type ImportItem, type PartPreview } from '../core/importer.ts'
 import { autoSort, unsortedGroups } from '../core/sorting.ts'
 import type { Account, CashflowData } from '../core/schema.ts'
@@ -138,6 +139,8 @@ export function ImportScreen({ data, canEdit, commit }: Props) {
           {suggestions > 0 && <p className="hint">Opakované platby k přidání do pravidelných: {suggestions}. Najdeš je v záložce Subskripce.</p>}
         </section>
       )}
+
+      {done && canEdit && <CashStep data={data} commit={commit} today={today} />}
 
       {!files && unsorted > 0 && (
         <section className="card stack">
@@ -282,6 +285,75 @@ export function ImportScreen({ data, canEdit, commit }: Props) {
 }
 
 /** Co už je naimportované – ať je vidět, za jaké období a účty data jsou. */
+/**
+ * Krok Hotovost na konci importu (SPEC.md, sekce 7): nepovinné „Kolik máš teď v peněžence?“,
+ * jednou za měsíc. Rozdíl proti minule dorovná výdaj Hotovost (core/cash.ts).
+ */
+function CashStep({ data, commit, today }: { data: CashflowData; commit: Commit; today: Date }) {
+  const [due] = useState(() => cashCountDue(data, today))
+  const [amountText, setAmountText] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [result, setResult] = useState<string | null>(null)
+  const [skipped, setSkipped] = useState(false)
+  if (!due || skipped) return null
+
+  const account = findCashAccount(data)
+  const amount = parseAmount(amountText)
+  const valid = amount !== null && amount >= 0
+
+  const save = async () => {
+    if (!valid) return
+    setBusy(true)
+    setError(null)
+    try {
+      const count = countCash(data, amount, today)
+      await commit(count.data)
+      const { adjustment } = count
+      setResult(
+        adjustment === null
+          ? `Zůstatek ${formatCzkValue(amount)} je uložený. Rozdíl se začne počítat při příštím dorovnání.`
+          : adjustment === 0
+            ? `Sedí to, zůstatek ${formatCzkValue(amount)} je uložený.`
+            : adjustment > 0
+              ? `Uloženo. Výdaj Hotovost se snížil o ${formatCzkValue(adjustment)}, v peněžence zbylo víc.`
+              : `Uloženo. Výdaj Hotovost se zvýšil o ${formatCzkValue(-adjustment)}, z peněženky ubylo víc, než přišlo z bankomatu.`,
+      )
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Uložení se nepovedlo. Zkus to znovu.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  if (result) {
+    return (
+      <section className="card stack">
+        <h2>Hotovost</h2>
+        <p>{result}</p>
+      </section>
+    )
+  }
+
+  const last = account?.updatedAt ? `Naposledy ${formatCzkValue(account.balance)} (${formatIsoDate(account.updatedAt.slice(0, 10), today)}).` : undefined
+  return (
+    <section className="card stack">
+      <h2>Hotovost</h2>
+      <Field label="Kolik máš teď v peněžence?" hint={last}>
+        <input className="input input-big num" inputMode="decimal" value={amountText} onChange={(e) => setAmountText(e.target.value)} placeholder="0" />
+      </Field>
+      <p className="hint">Nepovinné. Výběry z bankomatu už se počítají jako výdaj, tímhle se jen dorovná, kolik z nich zbylo.</p>
+      {error && <p className="warn">{error}</p>}
+      <button type="button" className="btn btn-primary" disabled={busy || !valid} onClick={() => void save()}>
+        {busy ? 'Ukládám…' : 'Uložit'}
+      </button>
+      <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => setSkipped(true)}>
+        Přeskočit
+      </button>
+    </section>
+  )
+}
+
 function ImportedSummary({ data, today }: { data: CashflowData; today: Date }) {
   const summary = importedSummary(data)
   if (summary.length === 0) return null
