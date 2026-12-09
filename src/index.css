@@ -638,3 +638,45 @@ select.input {
   font-size: 1.125rem;
   font-weight: 600;
 }
+
+/* ---- Roztřídění plateb ---- */
+
+.stack-tight {
+  display: grid;
+  gap: 6px;
+}
+
+.group-title {
+  font-size: 1.25rem;
+  overflow-wrap: anywhere;
+}
+
+.cat-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.chip.cat {
+  min-height: 52px;
+  padding: 6px 10px;
+  line-height: 1.2;
+}
+
+.chip.cat:active {
+  border-color: var(--plus);
+}
+
+.undo-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+}
+
+.stack-tight > .btn-link {
+  justify-self: start;
+}

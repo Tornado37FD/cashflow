@@ -1,10 +1,11 @@
 // Import plateb z výpisu do dat (SPEC.md, sekce 6). Čisté funkce bez UI.
 //
-// Krok 1 importu: přiřadit soubor k účtu, převést platby na transakce, vynechat ty, které
-// už v datech jsou, a výběry z bankomatu rovnou zařadit do Hotovosti (sekce 7).
-// Ostatní platby zůstanou bez kategorie – čekají na roztřídění.
+// Import: přiřadit soubor k účtu, převést platby na transakce, vynechat ty, které už
+// v datech jsou, výběry z bankomatu rovnou zařadit do Hotovosti (sekce 7) a zbytek roztřídit
+// podle převodů a pravidel (sorting.ts). Co se nezařadí samo, čeká ve frontě k roztřídění.
 import { sameAccountNumber, type BankFilePart, type BankRow } from './airbank.ts'
 import { findCategory } from './calc.ts'
+import { autoSort } from './sorting.ts'
 import type { Account, CashflowData, Transaction } from './schema.ts'
 
 /** Účty, ze kterých jde stáhnout výpis (hotovost ne). */
@@ -102,7 +103,7 @@ export type ImportItem = { part: BankFilePart; account: Account }
 export type ImportResult = {
   data: CashflowData
   added: number // nových plateb
-  sorted: number // z toho rovnou zařazených (výběry z bankomatu)
+  sorted: number // z toho zařazených samo (bankomat, převody mezi účty, pravidla)
   duplicates: number
 }
 
@@ -124,10 +125,13 @@ export function applyImport(data: CashflowData, items: ImportItem[]): ImportResu
     }
   }
   added.sort((a, b) => a.date.localeCompare(b.date))
+  // Třídí se až s doplněnými čísly účtů, ať se poznají převody i mezi právě nahranými soubory.
+  const { data: next } = autoSort({ ...data, accounts, transactions: [...data.transactions, ...added] })
+  const addedIds = new Set(added.map((t) => t.id))
   return {
-    data: { ...data, accounts, transactions: [...data.transactions, ...added] },
+    data: next,
     added: added.length,
-    sorted: added.filter((t) => t.category).length,
+    sorted: next.transactions.filter((t) => addedIds.has(t.id) && t.category).length,
     duplicates,
   }
 }

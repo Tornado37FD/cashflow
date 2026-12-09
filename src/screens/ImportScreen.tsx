@@ -3,11 +3,13 @@
 import { useRef, useState, type ChangeEvent } from 'react'
 import { decodeText, readAirBankCsv, type BankFilePart } from '../core/airbank.ts'
 import { findCategory } from '../core/calc.ts'
-import { formatCzk, formatDate, formatMoney, plural, pluralForm } from '../core/format.ts'
+import { formatAmount, formatDate, plural, pluralForm } from '../core/format.ts'
 import { applyImport, candidateAccounts, importedSummary, matchAccount, previewPart, type ImportItem, type PartPreview } from '../core/importer.ts'
+import { autoSort, unsortedGroups } from '../core/sorting.ts'
 import type { Account, CashflowData } from '../core/schema.ts'
 import { AccountForm } from './BalanceForms.tsx'
 import { ErrorList } from './ErrorList.tsx'
+import { SortQueue } from './SortQueue.tsx'
 import { Field, Row, type Commit } from './ui.tsx'
 import { signClass } from './views.ts'
 
@@ -26,8 +28,6 @@ const toDate = (iso: string) => new Date(`${iso}T00:00`)
 // Datum se nerozdělí na dva řádky („1. 12.“ zůstane pohromadě).
 const NBSP = String.fromCharCode(0xa0)
 const shortDate = (iso: string, today: Date) => formatDate(toDate(iso), today).replaceAll(' ', NBSP)
-const amountLabel = (amount: number, currency: string) =>
-  currency === 'CZK' ? formatCzk(amount) : `${amount > 0 ? '+' : ''}${formatMoney(amount, currency)}`
 const isCurrency = (c: string): c is Account['currency'] => c === 'CZK' || c === 'EUR' || c === 'USD'
 
 export function ImportScreen({ data, canEdit, commit }: Props) {
@@ -40,6 +40,8 @@ export function ImportScreen({ data, canEdit, commit }: Props) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [done, setDone] = useState<Done | null>(null)
+  // Otevřená fronta k roztřídění; číslo = kolik se při otevření zařadilo samo.
+  const [sorting, setSorting] = useState<number | null>(null)
 
   const onFiles = async (event: ChangeEvent<HTMLInputElement>) => {
     const list = [...(event.target.files ?? [])]
@@ -91,6 +93,23 @@ export function ImportScreen({ data, canEdit, commit }: Props) {
     }
   }
 
+  const unsorted = data.transactions.filter((t) => !t.category).length
+
+  // Před frontou zařadit, co jde samo (třeba platby z dřívějška, na které sedí nové pravidlo).
+  const startSorting = async () => {
+    setBusy(true)
+    setError(null)
+    try {
+      const auto = autoSort(data)
+      if (auto.sorted.length > 0) await commit(auto.data)
+      setSorting(auto.sorted.length)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Uložení se nepovedlo. Zkus to znovu.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
   const reset = () => {
     setFiles(null)
     setFileErrors([])
@@ -104,15 +123,31 @@ export function ImportScreen({ data, canEdit, commit }: Props) {
         <section className="card stack">
           <h2>Hotovo</h2>
           <p>
-            {pluralForm(done.added, ['Uložena', 'Uloženy', 'Uloženo'])} {plural(done.added, NEW_PAYMENTS)}.
-            {done.sorted > 0 && ` Výběry z bankomatu (${done.sorted}) jsou rovnou v Hotovosti.`}
+            {pluralForm(done.added, ['Uložena', 'Uloženy', 'Uloženo'])} {plural(done.added, NEW_PAYMENTS)}
+            {done.added > 0 && `, z toho ${done.sorted} ${pluralForm(done.sorted, ['se roztřídila sama', 'se roztřídily samy', 'se roztřídilo samo'])}`}.
           </p>
           {done.duplicates > 0 && (
             <p className="muted">
               {plural(done.duplicates, ['platba už v datech byla', 'platby už v datech byly', 'plateb už v datech bylo'])}, nic se nezdvojilo.
             </p>
           )}
-          <p className="hint">Roztřídění do kategorií přibude v další verzi. Do čísel na Přehledu se importované platby zatím nepočítají.</p>
+          <p className="hint">Do čísel na Přehledu se importované platby zatím nepočítají, to přijde v další verzi.</p>
+        </section>
+      )}
+
+      {!files && unsorted > 0 && (
+        <section className="card stack">
+          <div className="card-head">
+            <h2>K roztřídění</h2>
+            <span className="card-head-side warn">{plural(unsorted, PAYMENTS)}</span>
+          </div>
+          <p className="muted">
+            {plural(unsortedGroups(data).length, ['protistrana', 'protistrany', 'protistran'])}. Zařadíš je jedním klepnutím a aplikace si to může zapamatovat na příště.
+          </p>
+          {error && !files && <p className="warn">{error}</p>}
+          <button className="btn btn-primary" disabled={busy || !canEdit} onClick={() => void startSorting()}>
+            Roztřídit
+          </button>
         </section>
       )}
 
@@ -198,7 +233,7 @@ export function ImportScreen({ data, canEdit, commit }: Props) {
                     key={t.id}
                     title={t.counterparty ?? t.message ?? (t.amount < 0 ? 'Odchozí platba' : 'Příchozí platba')}
                     sub={[formatDate(toDate(t.date), today), t.category && findCategory(data.categories, t.category)?.name].filter(Boolean).join(' · ')}
-                    value={amountLabel(t.amount, t.currency)}
+                    value={formatAmount(t.amount, t.currency)}
                     valueClass={signClass(t.amount)}
                   />
                 ))}
@@ -223,6 +258,8 @@ export function ImportScreen({ data, canEdit, commit }: Props) {
       )}
 
       {!files && <ImportedSummary data={data} today={today} />}
+
+      {sorting !== null && <SortQueue data={data} commit={commit} autoSorted={sorting} onClose={() => setSorting(null)} />}
 
       {newAccountFor && (
         <AccountForm

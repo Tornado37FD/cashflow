@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { amountToInput, formatCzk, formatCzkValue, formatDate, formatMoney, formatMonths, formatPercent, parseAmount, plural } from './format.ts'
+import { amountToInput, formatAmount, formatCzk, formatCzkValue, formatDate, formatMoney, formatMonths, formatPercent, parseAmount, plural } from './format.ts'
 
 // Intl v cs-CZ odděluje tisíce i měnu nezlomitelnou mezerou – pro čitelnost testu ji nahradíme obyčejnou.
 const plain = (s: string) => s.replace(/\s/g, ' ')
@@ -83,5 +83,14 @@ describe('plural', () => {
   it('česky skloňuje podle počtu', () => {
     const forms: [string, string, string] = ['platba', 'platby', 'plateb']
     expect([0, 1, 2, 4, 5, 22].map((n) => plural(n, forms))).toEqual(['0 plateb', '1 platba', '2 platby', '4 platby', '5 plateb', '22 plateb'])
+  })
+})
+
+describe('formatAmount', () => {
+  it('se znaménkem v měně účtu', () => {
+    const plain = (s: string) => s.replace(/\s/g, ' ')
+    expect(plain(formatAmount(15000, 'CZK'))).toBe('+15 000 Kč')
+    expect(plain(formatAmount(-12.5, 'EUR'))).toBe('-12,50 €')
+    expect(plain(formatAmount(100, 'EUR'))).toBe('+100 €')
   })
 })

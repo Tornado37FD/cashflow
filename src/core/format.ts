@@ -94,3 +94,9 @@ export function pluralForm(count: number, [one, few, many]: [string, string, str
 export function plural(count: number, forms: [string, string, string]): string {
   return `${count} ${pluralForm(count, forms)}`
 }
+
+/** Změna zůstatku v měně účtu se znaménkem: +15 000 Kč, -12,50 €. */
+export function formatAmount(amount: number, currency: string): string {
+  if (currency === 'CZK') return formatCzk(amount)
+  return `${amount > 0 ? '+' : ''}${formatMoney(amount, currency)}`
+}
