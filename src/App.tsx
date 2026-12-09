@@ -9,6 +9,7 @@ import { BalanceSheet } from './screens/BalanceSheet.tsx'
 import { BottomNav, type Tab } from './screens/BottomNav.tsx'
 import { ErrorList } from './screens/ErrorList.tsx'
 import { FirstRun } from './screens/FirstRun.tsx'
+import { ImportScreen } from './screens/ImportScreen.tsx'
 import { Overview } from './screens/Overview.tsx'
 import { RecurringScreen } from './screens/RecurringScreen.tsx'
 import { Sheet } from './screens/ui.tsx'
@@ -17,7 +18,7 @@ type AuthState = { status: 'loading' } | { status: 'signedOut'; error?: string }
 
 const dateTime = new Intl.DateTimeFormat('cs-CZ', { dateStyle: 'medium', timeStyle: 'short' })
 
-const TITLES: Record<Tab, string> = { prehled: 'Cashflow', rozvaha: 'Rozvaha', subskripce: 'Pravidelné platby' }
+const TITLES: Record<Tab, string> = { prehled: 'Cashflow', rozvaha: 'Rozvaha', subskripce: 'Pravidelné platby', import: 'Import' }
 
 export default function App() {
   const [auth, setAuth] = useState<AuthState>({ status: 'loading' })
@@ -111,6 +112,7 @@ export default function App() {
           {tab === 'prehled' && <Overview data={state.data} view={view} onViewChange={setView} canEdit={canEdit} commit={commit} />}
           {tab === 'rozvaha' && <BalanceSheet data={state.data} canEdit={canEdit} commit={commit} />}
           {tab === 'subskripce' && <RecurringScreen data={state.data} view={view} onViewChange={setView} canEdit={canEdit} commit={commit} />}
+          {tab === 'import' && <ImportScreen data={state.data} canEdit={canEdit} commit={commit} />}
           <BottomNav
             tab={tab}
             onChange={(next) => {

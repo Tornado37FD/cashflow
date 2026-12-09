@@ -38,13 +38,16 @@ export function formatMonths(months: number): string {
 
 const moneyFormats = new Map<string, Intl.NumberFormat>()
 
-/** Částka v libovolné měně (účty v EUR/USD): 1 250 €, 200 US$. */
+/** Částka v libovolné měně (účty v EUR/USD): 1 250 €, 12,50 €, 200 US$. */
 export function formatMoney(amount: number, currency: string): string {
   if (currency === 'CZK') return formatCzkValue(amount)
-  let format = moneyFormats.get(currency)
+  // Celé částky bez haléřů, jinak vždy dvě desetinná místa (12,50 €, ne 12,5 €).
+  const decimals = Number.isInteger(amount) ? 0 : 2
+  const key = `${currency}-${decimals}`
+  let format = moneyFormats.get(key)
   if (!format) {
-    format = new Intl.NumberFormat('cs-CZ', { style: 'currency', currency, maximumFractionDigits: 2, minimumFractionDigits: 0 })
-    moneyFormats.set(currency, format)
+    format = new Intl.NumberFormat('cs-CZ', { style: 'currency', currency, maximumFractionDigits: 2, minimumFractionDigits: decimals })
+    moneyFormats.set(key, format)
   }
   return format.format(amount)
 }
@@ -79,4 +82,15 @@ const change = new Intl.NumberFormat('cs-CZ', { style: 'percent', maximumFractio
 /** Změna v procentech se znaménkem: 0,2 → +20 %, -0,1 → -10 %. */
 export function formatChange(fraction: number): string {
   return change.format(fraction)
+}
+
+/** Tvar slova podle počtu: tvary pro 1, 2–4 a 5+ (i 0). */
+export function pluralForm(count: number, [one, few, many]: [string, string, string]): string {
+  const n = Math.abs(count)
+  return n === 1 ? one : n >= 2 && n <= 4 ? few : many
+}
+
+/** Počet s tvarem slova: 1 platba, 3 platby, 5 plateb. */
+export function plural(count: number, forms: [string, string, string]): string {
+  return `${count} ${pluralForm(count, forms)}`
 }

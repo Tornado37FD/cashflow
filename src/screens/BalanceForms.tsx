@@ -14,13 +14,15 @@ function balanceHint(kind: Account['kind'], currency: Account['currency']): stri
   return undefined
 }
 
-export function AccountForm({ data, commit, onClose, item }: Base & { item?: Account }) {
-  const [name, setName] = useState(item?.name ?? '')
-  const [scope, setScope] = useState(item?.scope ?? 'osobni')
-  const [kind, setKind] = useState(item?.kind ?? 'bezny')
-  const [currency, setCurrency] = useState(item?.currency ?? 'CZK')
+/** prefill = předvyplněný nový účet (z importu), onSaved = co se uložilo. */
+export function AccountForm({ data, commit, onClose, item, prefill, onSaved }: Base & { item?: Account; prefill?: Partial<Account>; onSaved?: (account: Account) => void }) {
+  const initial = item ?? prefill
+  const [name, setName] = useState(initial?.name ?? '')
+  const [scope, setScope] = useState(initial?.scope ?? 'osobni')
+  const [kind, setKind] = useState(initial?.kind ?? 'bezny')
+  const [currency, setCurrency] = useState(initial?.currency ?? 'CZK')
   const [balance, setBalance] = useState(amountToInput(item?.balance))
-  const [accountNumber, setAccountNumber] = useState(item?.accountNumber ?? '')
+  const [accountNumber, setAccountNumber] = useState(initial?.accountNumber ?? '')
 
   const submit = async () => {
     const value = requireAmount(balance, 'Zůstatek')
@@ -37,6 +39,7 @@ export function AccountForm({ data, commit, onClose, item }: Base & { item?: Acc
       updatedAt: changed ? isoDate(new Date()) : (item?.updatedAt ?? null),
     })
     await commit(upsertItem(data, 'accounts', account))
+    onSaved?.(account)
   }
 
   return (

@@ -1,0 +1,151 @@
+// Import plateb z výpisu do dat (SPEC.md, sekce 6). Čisté funkce bez UI.
+//
+// Krok 1 importu: přiřadit soubor k účtu, převést platby na transakce, vynechat ty, které
+// už v datech jsou, a výběry z bankomatu rovnou zařadit do Hotovosti (sekce 7).
+// Ostatní platby zůstanou bez kategorie – čekají na roztřídění.
+import { sameAccountNumber, type BankFilePart, type BankRow } from './airbank.ts'
+import { findCategory } from './calc.ts'
+import type { Account, CashflowData, Transaction } from './schema.ts'
+
+/** Účty, ze kterých jde stáhnout výpis (hotovost ne). */
+const bankAccounts = (data: CashflowData) => data.accounts.filter((a) => a.kind !== 'hotovost')
+
+/** Účet, ke kterému soubor patří podle čísla účtu. */
+export function matchAccount(data: CashflowData, part: BankFilePart): Account | undefined {
+  return part.accountNumber ? bankAccounts(data).find((a) => sameAccountNumber(a.accountNumber, part.accountNumber)) : undefined
+}
+
+/**
+ * Účty, ze kterých jde vybrat, když se soubor nepřiřadil sám: stejná měna a ještě bez čísla
+ * účtu (účet s jiným číslem je jiný účet).
+ */
+export function candidateAccounts(data: CashflowData, part: BankFilePart): Account[] {
+  return bankAccounts(data).filter((a) => a.currency === part.currency && (!a.accountNumber || !part.accountNumber || sameAccountNumber(a.accountNumber, part.accountNumber)))
+}
+
+/** Krátký stabilní otisk textu (cyrb53). */
+function hash(text: string): string {
+  let h1 = 0xdeadbeef
+  let h2 = 0x41c6ce57
+  for (let i = 0; i < text.length; i++) {
+    const ch = text.charCodeAt(i)
+    h1 = Math.imul(h1 ^ ch, 2654435761)
+    h2 = Math.imul(h2 ^ ch, 1597334677)
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909)
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909)
+  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36)
+}
+
+/**
+ * Id transakce pro deduplikaci: účet + referenční číslo banky. Bez reference
+ * datum, částka, protiúčet, protistrana a zpráva.
+ */
+export function transactionId(accountId: string, row: BankRow): string {
+  const key = row.reference
+    ? `${accountId}|ref|${row.reference}`
+    : [accountId, row.date, row.amount, row.counterpartyAccount ?? '', row.counterparty ?? '', row.message ?? ''].join('|')
+  return `ab-${hash(key)}`
+}
+
+const isAtmWithdrawal = (row: BankRow) =>
+  row.amount < 0 && /bankomat|vyber hotovosti/.test((row.paymentType ?? '').normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase())
+
+/** Platba z výpisu jako transakce. Scope se řídí účtem, výběr z bankomatu = výdaj Hotovost. */
+export function toTransaction(data: CashflowData, account: Account, row: BankRow, fileName: string): Transaction {
+  const t: Transaction = {
+    id: transactionId(account.id, row),
+    date: row.date,
+    amount: row.amount,
+    currency: row.currency,
+    accountId: account.id,
+    scope: account.scope,
+    type: row.amount < 0 ? 'vydaj' : 'prijem',
+    source: 'airbank-csv',
+    importFile: fileName,
+  }
+  if (row.counterparty) t.counterparty = row.counterparty
+  if (row.counterpartyAccount) t.counterpartyAccount = row.counterpartyAccount
+  if (row.message) t.message = row.message
+  if (isAtmWithdrawal(row)) t.category = findCategory(data.categories, 'hotovost')?.id ?? 'hotovost'
+  return t
+}
+
+export type PartPreview = {
+  fresh: Transaction[] // nové, nejnovější první
+  duplicates: number // už jsou v datech (nebo dvakrát ve vybraných souborech)
+  from?: string // nejstarší a nejnovější datum v souboru
+  to?: string
+}
+
+/** Co by import části souboru udělal. `seen` = id už přidaná z dřívějších vybraných souborů. */
+export function previewPart(data: CashflowData, part: BankFilePart, account: Account, seen = new Set<string>()): PartPreview {
+  const existing = new Set(data.transactions.map((t) => t.id))
+  const fresh: Transaction[] = []
+  let duplicates = 0
+  for (const row of part.rows) {
+    const t = toTransaction(data, account, row, part.fileName)
+    if (existing.has(t.id) || seen.has(t.id)) {
+      duplicates++
+      continue
+    }
+    seen.add(t.id)
+    fresh.push(t)
+  }
+  fresh.sort((a, b) => b.date.localeCompare(a.date))
+  const dates = part.rows.map((r) => r.date).sort()
+  return { fresh, duplicates, from: dates[0], to: dates.at(-1) }
+}
+
+export type ImportItem = { part: BankFilePart; account: Account }
+
+export type ImportResult = {
+  data: CashflowData
+  added: number // nových plateb
+  sorted: number // z toho rovnou zařazených (výběry z bankomatu)
+  duplicates: number
+}
+
+/**
+ * Uloží platby ze všech vybraných souborů. Účtu bez čísla doplní číslo ze souboru
+ * (SPEC.md, sekce 8: čísla účtů se doplní při prvním importu).
+ */
+export function applyImport(data: CashflowData, items: ImportItem[]): ImportResult {
+  const seen = new Set<string>()
+  const added: Transaction[] = []
+  let duplicates = 0
+  let accounts = data.accounts
+  for (const { part, account } of items) {
+    const preview = previewPart(data, part, account, seen)
+    added.push(...preview.fresh)
+    duplicates += preview.duplicates
+    if (part.accountNumber && !account.accountNumber) {
+      accounts = accounts.map((a) => (a.id === account.id ? { ...a, accountNumber: part.accountNumber } : a))
+    }
+  }
+  added.sort((a, b) => a.date.localeCompare(b.date))
+  return {
+    data: { ...data, accounts, transactions: [...data.transactions, ...added] },
+    added: added.length,
+    sorted: added.filter((t) => t.category).length,
+    duplicates,
+  }
+}
+
+export type ImportedAccount = { account: Account; count: number; last: string; unsorted: number }
+
+/** Co už je naimportované: po účtech počet plateb, poslední datum a kolik čeká na roztřídění. */
+export function importedSummary(data: CashflowData): ImportedAccount[] {
+  const byAccount = new Map<string, ImportedAccount>()
+  for (const t of data.transactions) {
+    if (t.source !== 'airbank-csv') continue
+    const account = data.accounts.find((a) => a.id === t.accountId)
+    if (!account) continue
+    const entry = byAccount.get(account.id) ?? { account, count: 0, last: '', unsorted: 0 }
+    entry.count++
+    if (t.date > entry.last) entry.last = t.date
+    if (!t.category) entry.unsorted++
+    byAccount.set(account.id, entry)
+  }
+  return [...byAccount.values()]
+}
