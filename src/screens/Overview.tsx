@@ -2,10 +2,12 @@ import { useState } from 'react'
 import { findCategory, overview, type Basis, type View } from '../core/calc.ts'
 import { isoDate, manualEntries, removeItem } from '../core/edit.ts'
 import { formatCzk, formatCzkValue, formatDate, formatIsoDate, formatMoney, formatMonth, formatMonths, formatPercent, plural, pluralForm } from '../core/format.ts'
+import { cashflowHistory } from '../core/history.ts'
 import { importStatus } from '../core/importer.ts'
 import { receivables } from '../core/receivables.ts'
 import type { CashflowData } from '../core/schema.ts'
 import { Calculator } from './Calculator.tsx'
+import { MonthChart } from './MonthChart.tsx'
 import { QuickEntryForm, type QuickPrefill } from './QuickEntryForm.tsx'
 import { RecurringForm, type RecurringPrefill } from './RecurringForm.tsx'
 import { ConfirmButton, Row, Segmented, type Commit } from './ui.tsx'
@@ -82,6 +84,8 @@ export function Overview({ data, view, onViewChange, canEdit, commit, onOpenImpo
           <p className="hint num">Volné peníze {formatCzkValue(freeMoney.value)}</p>
         </section>
       </div>
+
+      <CashflowHistory data={data} view={view} today={today} />
 
       {view !== 'osobni' && <WaitingCard data={data} today={today} />}
 
@@ -174,6 +178,28 @@ function CashflowNote({ basis, today }: { basis: Basis; today: Date }) {
       )}
       {basis.foreign > 0 && <p className="hint">Bez plateb v cizí měně, chybí kurz. Zadáš ho v Rozvaze › Účetně.</p>}
     </>
+  )
+}
+
+/** Volné cashflow po měsících z výpisu (SPEC.md, F2: grafy). Až od dvou celých měsíců. */
+function CashflowHistory({ data, view, today }: { data: CashflowData; view: View; today: Date }) {
+  const months = cashflowHistory(data, view, today)
+  if (months.length < 2) return null
+  const average = months.reduce((sum, m) => sum + m.free, 0) / months.length
+  return (
+    <section className="card stack">
+      <p className="label">Volné cashflow po měsících</p>
+      <MonthChart
+        kind="bars"
+        signed
+        points={months.map((m) => ({ month: m.month, value: Math.round(m.free) }))}
+        format={formatCzk}
+        monthLabel={(m) => formatMonth(m, today)}
+      />
+      <p className="hint num">
+        Průměr za {plural(months.length, ['měsíc', 'měsíce', 'měsíců'])}: {formatCzk(Math.round(average))}. Ze skutečných plateb ve výpisu.
+      </p>
+    </section>
   )
 }
 

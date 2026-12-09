@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { amountToInput, dateToInput, formatAmount, formatCzk, formatCzkValue, formatDate, formatIsoDate, formatMoney, formatMonth, formatMonths, formatPercent, formatRate, maskDate, parseAmount, parseInputDate, plural } from './format.ts'
+import { amountToInput, dateToInput, formatAmount, formatCompact, formatCzk, formatCzkValue, formatDate, formatIsoDate, formatMoney, formatMonth, formatMonths, formatPercent, formatRate, maskDate, parseAmount, parseInputDate, plural } from './format.ts'
 
 // Intl v cs-CZ odděluje tisíce i měnu nezlomitelnou mezerou – pro čitelnost testu ji nahradíme obyčejnou.
 const plain = (s: string) => s.replace(/\s/g, ' ')
@@ -140,5 +140,14 @@ describe('datum ve formuláři (dd/mm/rrrr)', () => {
     expect(maskDate('09122026')).toBe('09/12/2026')
     expect(maskDate('09/12/20261')).toBe('09/12/2026')
     expect(maskDate('09/1')).toBe('09/1')
+  })
+})
+
+describe('formatCompact', () => {
+  it('krátce pro osu grafu', () => {
+    const plain = (t: string) => t.replace(/[^0-9a-zA-Zá-ž,. -]/g, ' ')
+    expect(plain(formatCompact(20000))).toBe('20 tis.')
+    expect(plain(formatCompact(1250000))).toBe('1,3 mil.')
+    expect(formatCompact(0)).toBe('0')
   })
 })

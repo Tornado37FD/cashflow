@@ -690,3 +690,87 @@ select.input {
 .row-actions .btn-link {
   min-height: var(--touch);
 }
+
+/* Graf po měsících (MonthChart.tsx) */
+.chart svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+.chart-readout {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  margin: 0 0 4px;
+}
+
+.chart-grid {
+  stroke: var(--border-strong);
+  stroke-width: 1;
+}
+
+.chart-tick {
+  fill: var(--muted);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.chart-axis {
+  fill: var(--muted);
+  font-size: 10px;
+  text-anchor: middle;
+}
+
+.chart-axis-active {
+  fill: var(--text);
+  font-weight: 600;
+}
+
+.chart-plus {
+  fill: var(--plus);
+}
+
+.chart-minus {
+  fill: var(--minus);
+}
+
+.chart-line {
+  fill: none;
+  stroke: var(--plus);
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.chart-dot {
+  fill: var(--plus);
+  stroke: var(--card);
+  stroke-width: 2;
+}
+
+.chart-cross {
+  stroke: var(--border-strong);
+  stroke-width: 1;
+}
+
+.chart-hit {
+  fill: transparent;
+  cursor: pointer;
+  outline: none;
+}
+
+.chart-hit:focus-visible {
+  fill: rgb(255 255 255 / 0.06);
+}
+
+.chart-table summary {
+  min-height: var(--touch);
+  font-size: 14px;
+  display: flex;
+  align-items: center;
+  color: var(--muted);
+  cursor: pointer;
+}

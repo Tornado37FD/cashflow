@@ -38,6 +38,13 @@ export function formatRate(rate: number): string {
   return rateFormat.format(rate)
 }
 
+const compact = new Intl.NumberFormat('cs-CZ', { notation: 'compact', maximumFractionDigits: 1 })
+
+/** Krátce pro osu grafu: 20 tis., 1,2 mil. */
+export function formatCompact(value: number): string {
+  return compact.format(value)
+}
+
 /** Počet měsíců: 3,1 měs. */
 export function formatMonths(months: number): string {
   return `${oneDecimal.format(months)} měs.`

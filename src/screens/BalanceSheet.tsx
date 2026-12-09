@@ -1,12 +1,14 @@
 // Rozvaha (SPEC.md, sekce 5.3): podle Kiyosakiho / účetně, s ručním přidáváním a úpravami.
 import { useState } from 'react'
 import { accounting, kiyosaki } from '../core/balance.ts'
-import { formatChange, formatCzk, formatCzkValue, formatIsoDate, formatMoney, formatRate } from '../core/format.ts'
+import { formatChange, formatCzk, formatCzkValue, formatIsoDate, formatMoney, formatMonth, formatRate, plural } from '../core/format.ts'
 import { foreignCurrencies, rateOf, toCzk } from '../core/rates.ts'
 import { receivables } from '../core/receivables.ts'
+import { netWorthHistory } from '../core/history.ts'
 import { isoDate } from '../core/edit.ts'
 import type { Account, Asset, CashflowData, Liability, Reserve } from '../core/schema.ts'
 import { AccountForm, AssetForm, LiabilityForm, RateForm, ReserveForm } from './BalanceForms.tsx'
+import { MonthChart } from './MonthChart.tsx'
 import { ACCOUNT_KINDS, groupLabel, scopeLabel } from './forms.ts'
 import { AddButton, Row, Segmented, type Commit } from './ui.tsx'
 import { signClass } from './views.ts'
@@ -44,6 +46,7 @@ export function BalanceSheet({ data, canEdit, commit }: Props) {
         onChange={setMode}
       />
       {mode === 'kiyosaki' ? <KiyosakiView data={data} edit={edit} add={add} canEdit={canEdit} /> : <AccountingView data={data} edit={edit} add={add} canEdit={canEdit} />}
+      <NetWorthHistory data={data} />
 
       {editing?.type === 'account' && <AccountForm {...form} item={editing.item} />}
       {editing?.type === 'asset' && <AssetForm {...form} item={editing.item} group={editing.group} />}
@@ -51,6 +54,35 @@ export function BalanceSheet({ data, canEdit, commit }: Props) {
       {editing?.type === 'reserve' && <ReserveForm {...form} item={editing.item} />}
       {editing?.type === 'rate' && <RateForm {...form} currency={editing.currency} />}
     </>
+  )
+}
+
+/**
+ * Vývoj čistého jmění ze měsíčních snímků (core/history.ts). Snímek se ukládá sám při každém
+ * uložení dat, za měsíc zůstane poslední, takže graf se začne kreslit až druhý měsíc.
+ */
+function NetWorthHistory({ data }: { data: CashflowData }) {
+  const [today] = useState(() => new Date())
+  const points = netWorthHistory(data)
+  const first = points[0]
+  const last = points.at(-1)
+  return (
+    <section className="card stack">
+      <p className="label">Vývoj čistého jmění</p>
+      {points.length < 2 || !first || !last ? (
+        <p className="hint">
+          Graf se začne kreslit příští měsíc. Stav čistého jmění se ukládá sám, jednou za měsíc (platí poslední uložení v měsíci).
+        </p>
+      ) : (
+        <>
+          <MonthChart kind="line" points={points} format={formatCzkValue} monthLabel={(m) => formatMonth(m, today)} />
+          <p className="hint num">
+            Za {plural(points.length - 1, ['měsíc', 'měsíce', 'měsíců'])}{' '}
+            <span className={signClass(last.value - first.value)}>{formatCzk(last.value - first.value)}</span>. Stav na konci každého měsíce, pohled Vše.
+          </p>
+        </>
+      )}
+    </section>
   )
 }
 

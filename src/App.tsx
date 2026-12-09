@@ -3,6 +3,7 @@ import type { AccountInfo } from '@azure/msal-browser'
 import { initAuth, login, logout } from './auth/auth.ts'
 import type { View } from './core/calc.ts'
 import { formatDate } from './core/format.ts'
+import { takeSnapshot } from './core/history.ts'
 import { syncInvoices } from './core/invoices.ts'
 import type { CashflowData } from './core/schema.ts'
 import { ConflictError } from './data/onedrive.ts'
@@ -40,8 +41,9 @@ export default function App() {
 
   const commit = useCallback(
     async (changed: CashflowData) => {
-      // Před uložením spárovat platby s fakturami a dorovnat rezervu DPH (core/invoices.ts).
-      const next = syncInvoices(changed)
+      // Před uložením spárovat platby s fakturami, dorovnat rezervu DPH (core/invoices.ts)
+      // a přepsat snímek tohoto měsíce pro graf čistého jmění (core/history.ts).
+      const next = takeSnapshot(syncInvoices(changed), new Date())
       try {
         await save(next)
       } catch (error) {
