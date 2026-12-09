@@ -1,0 +1,253 @@
+// Rozvaha (SPEC.md, sekce 5.3): podle Kiyosakiho / účetně, s ručním přidáváním a úpravami.
+import { useState } from 'react'
+import { accounting, kiyosaki } from '../core/balance.ts'
+import { formatChange, formatCzk, formatCzkValue, formatMoney } from '../core/format.ts'
+import type { Account, Asset, CashflowData, Liability, Reserve } from '../core/schema.ts'
+import { AccountForm, AssetForm, LiabilityForm, ReserveForm } from './BalanceForms.tsx'
+import { ACCOUNT_KINDS, groupLabel, scopeLabel } from './forms.ts'
+import { AddButton, Row, Segmented, type Commit } from './ui.tsx'
+import { signClass } from './views.ts'
+
+type Mode = 'kiyosaki' | 'ucetne'
+
+type Editing =
+  | { type: 'account'; item?: Account }
+  | { type: 'asset'; item?: Asset; group?: Asset['group'] }
+  | { type: 'liability'; item?: Liability }
+  | { type: 'reserve'; item?: Reserve }
+
+type Props = { data: CashflowData; canEdit: boolean; commit: Commit }
+
+const perMonth = (n: number) => `${formatCzk(n)}/měs`
+
+export function BalanceSheet({ data, canEdit, commit }: Props) {
+  const [mode, setMode] = useState<Mode>('kiyosaki')
+  const [editing, setEditing] = useState<Editing | null>(null)
+  const add = (e: Editing) => () => setEditing(e)
+  const edit = (e: Editing) => (canEdit ? add(e) : undefined)
+  const close = () => setEditing(null)
+  const form = { data, commit, onClose: close }
+
+  return (
+    <>
+      <Segmented
+        label="Pohled na rozvahu"
+        options={[
+          { id: 'kiyosaki', label: 'Podle Kiyosakiho' },
+          { id: 'ucetne', label: 'Účetně' },
+        ]}
+        value={mode}
+        onChange={setMode}
+      />
+      {mode === 'kiyosaki' ? <KiyosakiView data={data} edit={edit} add={add} canEdit={canEdit} /> : <AccountingView data={data} edit={edit} add={add} canEdit={canEdit} />}
+
+      {editing?.type === 'account' && <AccountForm {...form} item={editing.item} />}
+      {editing?.type === 'asset' && <AssetForm {...form} item={editing.item} group={editing.group} />}
+      {editing?.type === 'liability' && <LiabilityForm {...form} item={editing.item} />}
+      {editing?.type === 'reserve' && <ReserveForm {...form} item={editing.item} />}
+    </>
+  )
+}
+
+type ViewProps = { data: CashflowData; canEdit: boolean; edit: (e: Editing) => (() => void) | undefined; add: (e: Editing) => () => void }
+
+function CardHead({ title, value, valueClass, sub }: { title: string; value?: string; valueClass?: string; sub?: string }) {
+  return (
+    <div className="card-head">
+      <h2>{title}</h2>
+      {value !== undefined && (
+        <span className="card-head-side num">
+          <span className={valueClass}>{value}</span>
+          {sub && <span className="row-sub">{sub}</span>}
+        </span>
+      )}
+    </div>
+  )
+}
+
+function KiyosakiView({ data, canEdit, edit, add }: ViewProps) {
+  const k = kiyosaki(data)
+  const worth = accounting(data).netWorth
+
+  return (
+    <>
+      <section className="card stack">
+        <CardHead title="Nosí ti peníze" value={perMonth(k.income.monthly)} valueClass={signClass(k.income.monthly)} />
+        <div className="list">
+          {k.income.assets.map((a) => (
+            <Row key={a.id} title={a.name} sub={`hodnota ${formatCzkValue(a.currentValue)}`} value={perMonth(a.monthlyCashflow)} valueClass={signClass(a.monthlyCashflow)} onClick={edit({ type: 'asset', item: a })} />
+          ))}
+          {k.income.assets.length === 0 && <p className="hint">Zatím nic. Sem patří třeba pronájem, dividendy nebo úroky.</p>}
+        </div>
+        {canEdit && <AddButton label="Přidat aktivum" onClick={add({ type: 'asset', group: 'nosi' })} />}
+      </section>
+
+      <section className="card stack">
+        <CardHead
+          title="Rostou hodnotou"
+          value={formatCzkValue(k.growth.value)}
+          sub={k.growth.gain ? `${formatChange(k.growth.gain.pct)} od nákupu` : undefined}
+        />
+        <div className="list">
+          {k.growth.rows.map(({ asset: a, gain }) => (
+            <Row
+              key={a.id}
+              title={a.name}
+              sub={growthSub(a)}
+              value={formatCzkValue(a.currentValue)}
+              valueSub={gain ? <span className={signClass(gain.gain)}>{formatChange(gain.pct)}</span> : undefined}
+              onClick={edit({ type: 'asset', item: a })}
+            />
+          ))}
+          {k.growth.rows.length === 0 && <p className="hint">Zatím nic. Sem patří třeba zlato, krypto nebo akcie bez dividend.</p>}
+        </div>
+        {canEdit && <AddButton label="Přidat aktivum" onClick={add({ type: 'asset', group: 'roste' })} />}
+      </section>
+
+      <section className="card stack">
+        <CardHead title="Berou ti peníze" value={perMonth(k.drain.monthly)} valueClass={signClass(k.drain.monthly)} />
+        <div className="list">
+          {k.drain.rows.map((r) =>
+            r.type === 'asset' ? (
+              <div key={r.asset.id}>
+                <Row
+                  title={r.asset.name}
+                  sub={`hodnota ${formatCzkValue(r.asset.currentValue)}${r.debt > 0 ? ` · dluh ${formatCzkValue(r.debt)}` : ''}`}
+                  value={perMonth(r.monthly)}
+                  valueClass={signClass(r.monthly)}
+                  onClick={edit({ type: 'asset', item: r.asset })}
+                />
+                {r.debts.map((l) => (
+                  <Row key={l.id} nested title={l.name} sub={`dluh ${formatCzkValue(l.principal)}`} value={perMonth(-Math.abs(l.monthlyPayment))} valueClass="minus" onClick={edit({ type: 'liability', item: l })} />
+                ))}
+              </div>
+            ) : (
+              <Row
+                key={r.liability.id}
+                title={r.liability.name}
+                sub={`dluh ${formatCzkValue(r.liability.principal)}${r.linkedAsset ? ` · ${r.linkedAsset.name}` : ''}`}
+                value={perMonth(r.monthly)}
+                valueClass={signClass(r.monthly)}
+                onClick={edit({ type: 'liability', item: r.liability })}
+              />
+            ),
+          )}
+          {k.drain.rows.length === 0 && <p className="hint">Nic tě nestojí peníze. Paráda.</p>}
+        </div>
+        {canEdit && (
+          <div className="add-row">
+            <AddButton label="Aktivum" onClick={add({ type: 'asset', group: 'bere' })} />
+            <AddButton label="Dluh" onClick={add({ type: 'liability' })} />
+          </div>
+        )}
+      </section>
+
+      <section className="card stack">
+        <dl className="rows num">
+          <div>
+            <dt className="muted">Peníze na účtech</dt>
+            <dd>{formatCzkValue(worth.accounts)}</dd>
+          </div>
+          <div>
+            <dt>Čisté jmění</dt>
+            <dd className={worth.value < 0 ? 'minus' : ''}>{formatCzkValue(worth.value)}</dd>
+          </div>
+        </dl>
+        <p className="hint">Účty a rezervy najdeš v pohledu Účetně.</p>
+      </section>
+    </>
+  )
+}
+
+function growthSub(a: Asset): string | undefined {
+  if (a.class === 'mince' && (a.metalValue !== undefined || a.premium !== undefined)) {
+    const parts = []
+    if (a.metalValue !== undefined) parts.push(`kov ${formatCzkValue(a.metalValue)}`)
+    if (a.premium !== undefined) parts.push(`prémie ${formatCzkValue(a.premium)}`)
+    return parts.join(' · ')
+  }
+  if (a.purchaseValue !== undefined) return `nákup ${formatMoney(a.purchaseValue, a.purchaseCurrency ?? 'CZK')}`
+  return undefined
+}
+
+const kindLabel = (kind: Account['kind']) => ACCOUNT_KINDS.find((o) => o.id === kind)?.label.toLowerCase() ?? kind
+
+function AccountingView({ data, canEdit, edit, add }: ViewProps) {
+  const a = accounting(data)
+  const w = a.netWorth
+  const firmReserves = a.reserves.filter((r) => r.scope === 'firma')
+
+  return (
+    <>
+      <section className="card stack">
+        <CardHead title="Majetek" value={formatCzkValue(a.property)} />
+        <h3 className="subhead">Účty</h3>
+        <div className="list">
+          {a.accounts.map((acc) => (
+            <Row
+              key={acc.id}
+              title={acc.name}
+              sub={`${scopeLabel(acc.scope)} · ${kindLabel(acc.kind)}${acc.currency !== 'CZK' ? ' · nezapočteno' : ''}`}
+              value={formatMoney(acc.balance, acc.currency)}
+              valueClass={acc.balance < 0 ? 'minus' : ''}
+              onClick={edit({ type: 'account', item: acc })}
+            />
+          ))}
+          {a.accounts.length === 0 && <p className="hint">Zatím žádný účet.</p>}
+        </div>
+        {canEdit && <AddButton label="Přidat účet" onClick={add({ type: 'account' })} />}
+        <h3 className="subhead">Aktiva</h3>
+        <div className="list">
+          {a.assets.map((asset) => (
+            <Row key={asset.id} title={asset.name} sub={groupLabel[asset.group]} value={formatCzkValue(asset.currentValue)} onClick={edit({ type: 'asset', item: asset })} />
+          ))}
+          {a.assets.length === 0 && <p className="hint">Zatím žádné aktivum.</p>}
+        </div>
+        {canEdit && <AddButton label="Přidat aktivum" onClick={add({ type: 'asset' })} />}
+      </section>
+
+      <section className="card stack">
+        <CardHead title="Závazky" value={formatCzk(-w.liabilities)} valueClass={signClass(-w.liabilities)} />
+        <div className="list">
+          {a.liabilities.map((l) => (
+            <Row key={l.id} title={l.name} sub={`splátka ${formatCzkValue(Math.abs(l.monthlyPayment))}/měs`} value={formatCzkValue(l.principal)} onClick={edit({ type: 'liability', item: l })} />
+          ))}
+          {a.liabilities.length === 0 && <p className="hint">Žádné dluhy.</p>}
+        </div>
+        {canEdit && <AddButton label="Přidat závazek" onClick={add({ type: 'liability' })} />}
+      </section>
+
+      <section className="card stack">
+        <CardHead title="Rezervy" value={formatCzkValue(a.reserves.reduce((s, r) => s + r.amount, 0))} />
+        <div className="list">
+          {a.reserves.map((r) => (
+            <Row key={r.id} title={r.name} sub={scopeLabel(r.scope)} value={formatCzkValue(r.amount)} onClick={edit({ type: 'reserve', item: r })} />
+          ))}
+          {a.reserves.length === 0 && <p className="hint">Zatím žádná rezerva.</p>}
+        </div>
+        {canEdit && <AddButton label="Přidat rezervu" onClick={add({ type: 'reserve' })} />}
+        {firmReserves.length > 0 && <p className="hint">Od čistého jmění se odečítají firemní rezervy (DPH, daně).</p>}
+      </section>
+
+      <section className="card stack">
+        <p className="label">Čisté jmění</p>
+        <p className={`big num ${w.value < 0 ? 'minus' : ''}`}>{formatCzkValue(w.value)}</p>
+        <dl className="rows num">
+          <div>
+            <dt className="muted">Majetek</dt>
+            <dd className="plus">{formatCzk(a.property)}</dd>
+          </div>
+          <div>
+            <dt className="muted">Závazky</dt>
+            <dd className={signClass(-w.liabilities)}>{formatCzk(-w.liabilities)}</dd>
+          </div>
+          <div>
+            <dt className="muted">Rezervy na DPH a daně</dt>
+            <dd className={signClass(-w.obligations)}>{formatCzk(-w.obligations)}</dd>
+          </div>
+        </dl>
+        {w.foreignAccounts.length > 0 && <p className="hint">Bez účtů v cizí měně.</p>}
+      </section>
+    </>
+  )
+}

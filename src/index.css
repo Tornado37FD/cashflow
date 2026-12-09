@@ -83,6 +83,16 @@ h3 {
   gap: 12px;
 }
 
+.topbar h1 {
+  font-size: 1.625rem;
+  white-space: nowrap;
+}
+
+.topbar .btn {
+  padding: 0 14px;
+  white-space: nowrap;
+}
+
 .stack {
   display: grid;
   gap: 12px;
@@ -164,7 +174,8 @@ h3 {
 
 .segmented {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
   gap: 4px;
   padding: 4px;
   background: var(--card);
@@ -173,12 +184,15 @@ h3 {
 }
 
 .segmented button {
+  min-width: 0;
   min-height: var(--touch);
+  padding: 0 4px;
   border: none;
   border-radius: 10px;
   background: transparent;
   color: var(--muted);
   font: inherit;
+  font-size: 0.9375rem;
   font-weight: 600;
   cursor: pointer;
 }
@@ -285,4 +299,342 @@ h3 {
 
 .bottom-nav button.active {
   color: var(--plus);
+}
+
+.app.with-fab {
+  padding-bottom: calc(168px + env(safe-area-inset-bottom));
+}
+
+.fab {
+  position: fixed;
+  right: max(16px, calc(50% - 224px));
+  bottom: calc(88px + env(safe-area-inset-bottom));
+  width: 60px;
+  height: 60px;
+  display: grid;
+  place-items: center;
+  border: none;
+  border-radius: 50%;
+  background: var(--plus);
+  color: var(--bg);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.45);
+  cursor: pointer;
+}
+
+/* ---- Seznamy (Rozvaha, Pravidelné platby) ---- */
+
+.card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+}
+
+.card-head h2 {
+  font-size: 1.125rem;
+}
+
+.card-head-side {
+  display: grid;
+  justify-items: end;
+  gap: 2px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.subhead {
+  font-family: var(--font-text);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.list {
+  display: grid;
+}
+
+.list > .hint {
+  margin: 0;
+}
+
+.row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: var(--touch);
+  padding: 10px 0;
+  border: none;
+  border-top: 1px solid var(--border);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+.list > :first-child,
+.list > :first-child > .row:first-child {
+  border-top: none;
+}
+
+button.row {
+  cursor: pointer;
+}
+
+button.row:active {
+  background: var(--border);
+}
+
+.row-nested {
+  padding-left: 16px;
+  border-top-style: dashed;
+}
+
+.row-dim {
+  opacity: 0.55;
+}
+
+.row-main,
+.row-side {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.row-side {
+  justify-items: end;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.row-title {
+  overflow-wrap: anywhere;
+}
+
+.row-sub {
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+.tag {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 1px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  color: var(--warn);
+  font-size: 0.6875rem;
+  vertical-align: middle;
+}
+
+.btn-add {
+  min-height: var(--touch);
+  border: 1px dashed var(--border-strong);
+  border-radius: 12px;
+  background: transparent;
+  color: var(--plus);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.add-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.btn-link {
+  min-height: 32px;
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.btn-danger {
+  background: transparent;
+  color: var(--minus);
+  border: 1px solid var(--minus);
+}
+
+/* ---- Vysouvací panel a dialog ---- */
+
+.sheet,
+.dialog {
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  background: var(--card);
+  color: var(--text);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.sheet {
+  width: 100%;
+  max-width: 480px;
+  max-height: 92dvh;
+  margin: auto auto 0;
+  border-bottom: none;
+  border-radius: 20px 20px 0 0;
+}
+
+.dialog {
+  width: calc(100% - 32px);
+  max-width: 420px;
+  border-radius: 20px;
+}
+
+.sheet::backdrop,
+.dialog::backdrop {
+  background: rgb(0 0 0 / 0.6);
+}
+
+.sheet-inner {
+  display: grid;
+  gap: 16px;
+  padding: 20px 20px calc(20px + env(safe-area-inset-bottom));
+}
+
+.sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.sheet-head h2 {
+  font-size: 1.25rem;
+}
+
+.icon-btn {
+  width: var(--touch);
+  height: var(--touch);
+  margin: -8px -8px -8px 0;
+  display: grid;
+  place-items: center;
+  border: none;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.sheet .segmented,
+.dialog .segmented {
+  background: var(--bg);
+}
+
+/* ---- Formuláře ---- */
+
+.field {
+  display: grid;
+  gap: 6px;
+}
+
+.field-label {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.input {
+  width: 100%;
+  min-height: var(--touch);
+  padding: 0 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 1rem;
+}
+
+.input:focus {
+  outline: 2px solid var(--plus);
+  outline-offset: 1px;
+}
+
+.input-big {
+  min-height: 56px;
+  font-family: var(--font-head);
+  font-size: 1.75rem;
+  font-weight: 600;
+}
+
+select.input {
+  padding-right: 8px;
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: var(--touch);
+  cursor: pointer;
+}
+
+.check input {
+  width: 22px;
+  height: 22px;
+  margin: 0;
+  accent-color: var(--plus);
+}
+
+.form-actions {
+  display: grid;
+  gap: 10px;
+}
+
+.form-actions .btn,
+.dialog .btn {
+  width: 100%;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.chip {
+  min-height: var(--touch);
+  padding: 0 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.chip.active {
+  border-color: var(--plus);
+  background: var(--plus);
+  color: var(--bg);
+  font-weight: 600;
+}
+
+/* ---- Kalkulačka ---- */
+
+.result {
+  padding: 16px;
+  border: 1px solid var(--border-strong);
+  border-radius: 14px;
+  background: var(--bg);
+}
+
+.pill {
+  justify-self: start;
+  padding: 6px 14px;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  font-family: var(--font-head);
+  font-size: 1.125rem;
+  font-weight: 600;
 }

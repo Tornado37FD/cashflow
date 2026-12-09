@@ -1,24 +1,32 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import type { AccountInfo } from '@azure/msal-browser'
 import { initAuth, login, logout } from './auth/auth.ts'
 import type { View } from './core/calc.ts'
+import type { CashflowData } from './core/schema.ts'
+import { ConflictError } from './data/onedrive.ts'
 import { useCashflowData } from './data/useCashflowData.ts'
+import { BalanceSheet } from './screens/BalanceSheet.tsx'
 import { BottomNav, type Tab } from './screens/BottomNav.tsx'
-import { ComingSoon } from './screens/ComingSoon.tsx'
 import { ErrorList } from './screens/ErrorList.tsx'
 import { FirstRun } from './screens/FirstRun.tsx'
 import { Overview } from './screens/Overview.tsx'
+import { RecurringScreen } from './screens/RecurringScreen.tsx'
+import { Sheet } from './screens/ui.tsx'
 
 type AuthState = { status: 'loading' } | { status: 'signedOut'; error?: string } | { status: 'signedIn'; account: AccountInfo }
 
 const dateTime = new Intl.DateTimeFormat('cs-CZ', { dateStyle: 'medium', timeStyle: 'short' })
 
+const TITLES: Record<Tab, string> = { prehled: 'Cashflow', rozvaha: 'Rozvaha', subskripce: 'Pravidelné platby' }
+
 export default function App() {
   const [auth, setAuth] = useState<AuthState>({ status: 'loading' })
   const signedIn = auth.status === 'loading' ? null : auth.status === 'signedIn'
-  const { state, reload, createEmpty, createFromFile } = useCashflowData(signedIn)
+  const { state, reload, createEmpty, createFromFile, save } = useCashflowData(signedIn)
   const [tab, setTab] = useState<Tab>('prehled')
   const [view, setView] = useState<View>('osobni')
+  // Změna, kterou nešlo uložit, protože se data mezitím změnila na jiném zařízení.
+  const [conflict, setConflict] = useState<CashflowData | null>(null)
 
   useEffect(() => {
     initAuth()
@@ -26,12 +34,26 @@ export default function App() {
       .catch(() => setAuth({ status: 'signedOut', error: 'Přihlášení se nepovedlo. Zkus to znovu.' }))
   }, [])
 
+  const commit = useCallback(
+    async (next: CashflowData) => {
+      try {
+        await save(next)
+      } catch (error) {
+        if (error instanceof ConflictError) return setConflict(next)
+        throw error
+      }
+    },
+    [save],
+  )
+
   const ready = state.status === 'ready'
+  const canEdit = ready && state.origin === 'onedrive'
+  const mainClass = ['app', ready && 'with-nav', ready && tab === 'prehled' && canEdit && 'with-fab'].filter(Boolean).join(' ')
 
   return (
-    <main className={ready ? 'app with-nav' : 'app'}>
+    <main className={mainClass}>
       <header className="topbar">
-        <h1>Cashflow</h1>
+        <h1>{ready ? TITLES[tab] : 'Cashflow'}</h1>
         {auth.status === 'signedIn' && (
           <button className="btn btn-ghost" onClick={() => void logout()}>
             Odhlásit se
@@ -86,12 +108,66 @@ export default function App() {
               {state.cachedAt ? ` z ${dateTime.format(new Date(state.cachedAt))}` : ''}. Změny teď nejdou uložit.
             </p>
           )}
-          {tab === 'prehled' && <Overview data={state.data} view={view} onViewChange={setView} />}
-          {tab === 'rozvaha' && <ComingSoon title="Rozvaha" step={9} />}
-          {tab === 'subskripce' && <ComingSoon title="Pravidelné platby" step={10} />}
-          <BottomNav tab={tab} onChange={setTab} />
+          {tab === 'prehled' && <Overview data={state.data} view={view} onViewChange={setView} canEdit={canEdit} commit={commit} />}
+          {tab === 'rozvaha' && <BalanceSheet data={state.data} canEdit={canEdit} commit={commit} />}
+          {tab === 'subskripce' && <RecurringScreen data={state.data} view={view} onViewChange={setView} canEdit={canEdit} commit={commit} />}
+          <BottomNav
+            tab={tab}
+            onChange={(next) => {
+              setTab(next)
+              window.scrollTo(0, 0)
+            }}
+          />
         </>
       )}
+
+      {conflict && (
+        <ConflictDialog
+          onReload={() => {
+            setConflict(null)
+            reload()
+          }}
+          onOverwrite={async () => {
+            await save(conflict, true)
+            setConflict(null)
+          }}
+        />
+      )}
     </main>
+  )
+}
+
+/** Data se mezitím změnila na jiném zařízení (SPEC.md, sekce 2 – eTag). */
+function ConflictDialog({ onReload, onOverwrite }: { onReload: () => void; onOverwrite: () => Promise<void> }) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  const overwrite = async () => {
+    setBusy(true)
+    setError(null)
+    try {
+      await onOverwrite()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Uložení se nepovedlo.')
+      setBusy(false)
+    }
+  }
+
+  return (
+    // Zavření bez volby (Zpět, Esc) = načíst novější verzi, ať se nic nepřepíše omylem.
+    <Sheet title="Data se mezitím změnila" onClose={onReload} center>
+      <div className="stack">
+        <p className="muted">Na jiném zařízení se mezitím uložila novější verze. Co s tím?</p>
+        {error && <p className="warn">{error}</p>}
+        <button type="button" className="btn btn-primary" disabled={busy} onClick={onReload}>
+          Načíst novější verzi
+        </button>
+        <p className="hint">Tvoje poslední změna se zahodí.</p>
+        <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => void overwrite()}>
+          {busy ? 'Ukládám…' : 'Přepsat mou verzí'}
+        </button>
+        <p className="hint">Změny z druhého zařízení se přepíšou.</p>
+      </div>
+    </Sheet>
   )
 }

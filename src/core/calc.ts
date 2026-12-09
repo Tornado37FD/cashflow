@@ -12,6 +12,9 @@ export type View = 'osobni' | 'firma' | 'vse'
 const INCOME_SCOPES: Record<View, Scope[]> = { osobni: ['osobni', 'firma'], firma: ['firma'], vse: ['osobni', 'firma'] }
 const OWN_SCOPES: Record<View, Scope[]> = { osobni: ['osobni'], firma: ['firma'], vse: ['osobni', 'firma'] }
 
+/** Patří položka s tímto scope do pohledu? (Osobní = jen osobní, Firma = jen firemní, Vše = obojí.) */
+export const inView = (view: View, scope: Scope) => OWN_SCOPES[view].includes(scope)
+
 const PER_MONTH: Record<Recurring['frequency'], number> = {
   mesicne: 1,
   ctvrtletne: 1 / 3,
@@ -171,7 +174,16 @@ export function remainingThisMonth(r: Recurring, today: Date): number {
   return count * Math.abs(r.amount)
 }
 
-export type FreeMoney = { value: number; liquid: number; reserves: number; upcoming: number }
+/** Datum příští platby (dnes nebo později). Prošlé datum se posune o frekvenci, bez data null. */
+export function nextDue(r: Pick<Recurring, 'nextDate' | 'frequency'>, today: Date): Date | null {
+  let date = parseLocalDate(r.nextDate)
+  if (!date) return null
+  const from = startOfDay(today)
+  while (date < from) date = nextOccurrence(date, r.frequency)
+  return date
+}
+
+export type FreeMoney ={ value: number; liquid: number; reserves: number; upcoming: number }
 
 /**
  * Volné peníze = zůstatky účtů v Kč − rezervy − pravidelné platby, které ještě do konce měsíce odejdou.

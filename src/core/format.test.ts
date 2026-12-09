@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatCzk, formatCzkValue, formatMonths, formatPercent } from './format.ts'
+import { amountToInput, formatCzk, formatCzkValue, formatDate, formatMoney, formatMonths, formatPercent, parseAmount } from './format.ts'
 
 // Intl v cs-CZ odděluje tisíce i měnu nezlomitelnou mezerou – pro čitelnost testu ji nahradíme obyčejnou.
 const plain = (s: string) => s.replace(/\s/g, ' ')
@@ -40,5 +40,40 @@ describe('formatMonths', () => {
   it('ukáže jedno desetinné místo s čárkou', () => {
     expect(plain(formatMonths(3.1013))).toBe('3,1 měs.')
     expect(plain(formatMonths(2))).toBe('2,0 měs.')
+  })
+})
+
+describe('parseAmount', () => {
+  it('přečte české zápisy částek', () => {
+    expect(parseAmount('12 500')).toBe(12500)
+    expect(parseAmount('1 234,50')).toBe(1234.5)
+    expect(parseAmount('-300')).toBe(-300)
+    expect(parseAmount(' 99 Kč ')).toBe(99)
+    expect(parseAmount('0,5')).toBe(0.5)
+  })
+
+  it('prázdné a nesmyslné vstupy vrátí null', () => {
+    expect(parseAmount('')).toBeNull()
+    expect(parseAmount('abc')).toBeNull()
+    expect(parseAmount('1,2,3')).toBeNull()
+    expect(parseAmount('--5')).toBeNull()
+  })
+
+  it('amountToInput je opak parseAmount', () => {
+    expect(amountToInput(1234.5)).toBe('1234,5')
+    expect(amountToInput(undefined)).toBe('')
+    expect(parseAmount(amountToInput(-42.25))).toBe(-42.25)
+  })
+})
+
+describe('formatDate a formatMoney', () => {
+  const today = new Date(2026, 11, 8)
+  it('v aktuálním roce bez roku, jinak s rokem', () => {
+    expect(formatDate(new Date(2026, 11, 15), today)).toBe('15. 12.')
+    expect(formatDate(new Date(2027, 0, 5), today)).toBe('5. 1. 2027')
+  })
+  it('cizí měna se ukáže ve své měně', () => {
+    expect(formatMoney(1250, 'EUR').replace(/\s/g, ' ')).toBe('1 250 €')
+    expect(formatMoney(1000, 'CZK').replace(/\s/g, ' ')).toBe('1 000 Kč')
   })
 })
