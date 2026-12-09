@@ -14,7 +14,7 @@ import { findCategory } from './calc.ts'
 import { newId } from './edit.ts'
 import type { Account, CashflowData, Category, Rule, Scope, Transaction } from './schema.ts'
 
-const normalize = (s: string) =>
+export const normalize = (s: string) =>
   s.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase().replace(/\s+/g, ' ').trim()
 
 const accountOf = (data: CashflowData, t: Transaction) => data.accounts.find((a) => a.id === t.accountId)

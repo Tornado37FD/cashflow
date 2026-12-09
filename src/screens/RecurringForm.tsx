@@ -7,7 +7,7 @@ import type { CashflowData, Category, Recurring } from '../core/schema.ts'
 import { FREQUENCIES, KIND_TITLES, SCOPES, dropUndefined, requireAmount, requireName } from './forms.ts'
 import { Check, Field, FieldGroup, FormSheet, Segmented, type Commit } from './ui.tsx'
 
-export type RecurringPrefill = Partial<Pick<Recurring, 'amount' | 'frequency' | 'category' | 'scope' | 'isSubscription'>>
+export type RecurringPrefill = Partial<Pick<Recurring, 'name' | 'amount' | 'frequency' | 'nextDate' | 'category' | 'scope' | 'isSubscription' | 'source'>>
 
 type Props = { data: CashflowData; commit: Commit; onClose: () => void; item?: Recurring; prefill?: RecurringPrefill }
 
@@ -16,12 +16,12 @@ const KINDS: Category['kind'][] = ['vydaj', 'prijem', 'prevod', 'rezerva']
 export function RecurringForm({ data, commit, onClose, item, prefill }: Props) {
   const start: RecurringPrefill = item ?? prefill ?? {}
   const startCategory = start.category ? findCategory(data.categories, start.category) : findCategory(data.categories, 'predplatne')
-  const [name, setName] = useState(item?.name ?? '')
+  const [name, setName] = useState(start.name ?? '')
   const [amount, setAmount] = useState(start.amount !== undefined ? amountToInput(Math.abs(start.amount)) : '')
   const [frequency, setFrequency] = useState<Recurring['frequency']>(start.frequency ?? 'mesicne')
   const [category, setCategory] = useState(startCategory?.id ?? start.category ?? data.categories[0]?.id ?? '')
   const [scope, setScope] = useState(start.scope ?? startCategory?.scope ?? 'osobni')
-  const [nextDate, setNextDate] = useState(item?.nextDate?.slice(0, 10) ?? '')
+  const [nextDate, setNextDate] = useState(start.nextDate?.slice(0, 10) ?? '')
   const [subscription, setSubscription] = useState(start.isSubscription ?? false)
   const [active, setActive] = useState(item?.active ?? true)
   const unknownCategory = category && !data.categories.some((c) => c.id === category) ? category : null
@@ -43,7 +43,7 @@ export function RecurringForm({ data, commit, onClose, item, prefill }: Props) {
       category,
       scope,
       isSubscription: subscription,
-      source: item?.source ?? 'rucne',
+      source: start.source ?? 'rucne',
       active,
     })
     await commit(upsertItem(data, 'recurring', recurring))
@@ -56,7 +56,7 @@ export function RecurringForm({ data, commit, onClose, item, prefill }: Props) {
       onSubmit={submit}
       onDelete={item ? () => commit(removeItem(data, 'recurring', item.id)) : undefined}
     >
-      {item?.source === 'detekovano' && <p className="hint">Nalezeno ve výpisu.</p>}
+      {start.source === 'detekovano' && <p className="hint">Nalezeno ve výpisu.{item ? '' : ' Zkontroluj, co je potřeba, a ulož.'}</p>}
       <Field label="Název">
         <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Netflix, nájem, pojištění…" />
       </Field>

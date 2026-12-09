@@ -3,6 +3,7 @@
 import { useRef, useState, type ChangeEvent } from 'react'
 import { decodeText, readAirBankCsv, type BankFilePart } from '../core/airbank.ts'
 import { findCategory } from '../core/calc.ts'
+import { detectRecurring } from '../core/detection.ts'
 import { isoDate } from '../core/edit.ts'
 import { formatAmount, formatDate, plural, pluralForm } from '../core/format.ts'
 import { applyImport, candidateAccounts, importedSummary, matchAccount, previewPart, type ImportItem, type PartPreview } from '../core/importer.ts'
@@ -95,6 +96,7 @@ export function ImportScreen({ data, canEdit, commit }: Props) {
   }
 
   const unsorted = data.transactions.filter((t) => !t.category).length
+  const suggestions = done ? detectRecurring(data, today).length : 0
 
   // Před frontou zařadit, co jde samo (třeba platby z dřívějška, na které sedí nové pravidlo).
   const startSorting = async () => {
@@ -133,6 +135,7 @@ export function ImportScreen({ data, canEdit, commit }: Props) {
             </p>
           )}
           <p className="hint">Přehled počítá ze skutečných plateb za poslední celý měsíc.</p>
+          {suggestions > 0 && <p className="hint">Opakované platby k přidání do pravidelných: {suggestions}. Najdeš je v záložce Subskripce.</p>}
         </section>
       )}
 

@@ -680,3 +680,13 @@ select.input {
 .stack-tight > .btn-link {
   justify-self: start;
 }
+
+.row-actions {
+  display: flex;
+  gap: 24px;
+  margin-top: -6px;
+}
+
+.row-actions .btn-link {
+  min-height: var(--touch);
+}
