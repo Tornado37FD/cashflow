@@ -66,6 +66,11 @@ export function readFakturoidCsv(text: string): InvoiceFileResult {
   if (index.number < 0 || index.total < 0 || index.issuedOn < 0) {
     return { ok: false, error: 'Tohle nevypadá jako export faktur z Fakturoidu: chybí sloupec „Number“, „Issued on“ nebo „Total“.' }
   }
+  // Export nákladů (přijatých faktur) má dodavatele místo odběratele. Načíst ho jako vystavené
+  // faktury by z nákladů udělalo pohledávky a přidalo DPH do rezervy.
+  if (index.client < 0 || names.some((n) => n.startsWith('supplier'))) {
+    return { ok: false, error: 'Tohle je export nákladů, ne vystavených faktur. Náklady aplikace nenačítá, jejich platby už má z výpisu Air Bank.' }
+  }
 
   const invoices: Invoice[] = []
   let skipped = 0

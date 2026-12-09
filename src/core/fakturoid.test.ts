@@ -46,6 +46,14 @@ describe('export z Fakturoidu', () => {
     expect(result.invoices[0]).toMatchObject({ currency: 'EUR', exchangeRate: 25.1, vat: 21, taxableDate: '2026-11-05' })
   })
 
+  it('export nákladů odmítne', () => {
+    const expenses = SAMPLE_INVOICES_CSV.replaceAll('Client ', 'Supplier ')
+    expect(isFakturoidCsv(expenses)).toBe(true)
+    const result = readFakturoidCsv(expenses)
+    expect(result.ok).toBe(false)
+    if (!result.ok) expect(result.error).toContain('export nákladů')
+  })
+
   it('srozumitelné chyby', () => {
     expect(readFakturoidCsv('')).toEqual({ ok: false, error: 'Soubor je prázdný.' })
     const bad = readFakturoidCsv(fakturoidCsv([invoiceRow({ Number: 'X1', 'Issued on': '2026-11-05', Total: 'hodně' })]))
