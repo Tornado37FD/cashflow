@@ -98,3 +98,18 @@ describe('addQuickEntry', () => {
     expect(removeItem(data, 'transactions', list[0].id).transactions).toHaveLength(0)
   })
 })
+
+describe('jednorázový výdaj a investiční účet', () => {
+  it('výdaj z účtu se nikdy nepřiřadí investičnímu účtu', () => {
+    const data = cashflowDataSchema.parse({
+      version: 1,
+      categories: STARTER_CATEGORIES,
+      accounts: [
+        { id: 'invest', name: 'Investiční', scope: 'osobni', kind: 'investicni', currency: 'CZK', balance: 5000, updatedAt: null },
+        { id: 'bezny', name: 'Běžný', scope: 'osobni', kind: 'bezny', currency: 'CZK', balance: 1000, updatedAt: null },
+      ],
+    })
+    const next = addQuickEntry(data, { kind: 'vydaj', amount: 100, categoryId: 'jidlo', date: '2026-12-09', paidFrom: 'ucet' }, ids)
+    expect(next.transactions[0].accountId).toBe('bezny')
+  })
+})

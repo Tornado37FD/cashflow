@@ -26,7 +26,7 @@ const account = z.looseObject({
   id: z.string(),
   name: z.string(),
   scope,
-  kind: z.enum(['bezny', 'sporici', 'hotovost']),
+  kind: z.enum(['bezny', 'sporici', 'investicni', 'hotovost']),
   currency: z.enum(['CZK', 'EUR', 'USD']),
   balance: z.number(),
   accountNumber: z.string().optional(),

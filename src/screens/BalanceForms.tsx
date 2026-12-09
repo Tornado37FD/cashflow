@@ -8,17 +8,24 @@ import { Check, Field, FieldGroup, FormSheet, Segmented, type Commit } from './u
 
 type Base = { data: CashflowData; commit: Commit; onClose: () => void }
 
+function balanceHint(kind: Account['kind'], currency: Account['currency']): string | undefined {
+  if (currency !== 'CZK') return 'Účty v cizí měně se do součtů zatím nezapočítávají.'
+  if (kind === 'investicni') return 'Jen peníze na investičním účtu, akcie a ETF patří do aktiv. Počítá se do čistého jmění, ne do volných peněz.'
+  return undefined
+}
+
 export function AccountForm({ data, commit, onClose, item }: Base & { item?: Account }) {
   const [name, setName] = useState(item?.name ?? '')
   const [scope, setScope] = useState(item?.scope ?? 'osobni')
   const [kind, setKind] = useState(item?.kind ?? 'bezny')
   const [currency, setCurrency] = useState(item?.currency ?? 'CZK')
   const [balance, setBalance] = useState(amountToInput(item?.balance))
+  const [accountNumber, setAccountNumber] = useState(item?.accountNumber ?? '')
 
   const submit = async () => {
     const value = requireAmount(balance, 'Zůstatek')
     const changed = !item || item.balance !== value || item.currency !== currency
-    const account: Account = {
+    const account: Account = dropUndefined({
       ...item,
       id: item?.id ?? newId('ucet'),
       name: requireName(name),
@@ -26,8 +33,9 @@ export function AccountForm({ data, commit, onClose, item }: Base & { item?: Acc
       kind,
       currency,
       balance: value,
+      accountNumber: accountNumber.trim() || undefined,
       updatedAt: changed ? isoDate(new Date()) : (item?.updatedAt ?? null),
-    }
+    })
     await commit(upsertItem(data, 'accounts', account))
   }
 
@@ -50,9 +58,14 @@ export function AccountForm({ data, commit, onClose, item }: Base & { item?: Acc
       <FieldGroup label="Měna">
         <Segmented label="Měna" options={CURRENCIES} value={currency} onChange={setCurrency} />
       </FieldGroup>
-      <Field label={`Zůstatek (${currency})`} hint={currency === 'CZK' ? undefined : 'Účty v cizí měně se do součtů zatím nezapočítávají.'}>
+      <Field label={`Zůstatek (${currency})`} hint={balanceHint(kind, currency)}>
         <input className="input num" inputMode="decimal" value={balance} onChange={(e) => setBalance(e.target.value)} placeholder="0" />
       </Field>
+      {kind !== 'hotovost' && (
+        <Field label="Číslo účtu (nepovinné)" hint="Podle něj import z banky pozná převody mezi tvými účty.">
+          <input className="input num" value={accountNumber} onChange={(e) => setAccountNumber(e.target.value)} placeholder="123456789/3030" />
+        </Field>
+      )}
     </FormSheet>
   )
 }

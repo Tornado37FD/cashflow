@@ -95,3 +95,11 @@ describe('describePath', () => {
     expect(describePath([])).toBe('Soubor')
   })
 })
+
+describe('účty', () => {
+  it('zná investiční účet a zachová číslo účtu', () => {
+    const input = { ...withAccount, accounts: [{ ...withAccount.accounts[0], kind: 'investicni', accountNumber: '123456789/3030' }] }
+    const result = parseCashflowData(JSON.stringify(input))
+    expect(result.ok && result.data.accounts[0]).toMatchObject({ kind: 'investicni', accountNumber: '123456789/3030' })
+  })
+})

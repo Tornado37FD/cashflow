@@ -13,6 +13,7 @@ export const scopeLabel = (scope: Scope) => (scope === 'firma' ? 'firma' : 'osob
 export const ACCOUNT_KINDS: Option<Account['kind']>[] = [
   { id: 'bezny', label: 'Běžný' },
   { id: 'sporici', label: 'Spořicí' },
+  { id: 'investicni', label: 'Investiční' },
   { id: 'hotovost', label: 'Hotovost' },
 ]
 

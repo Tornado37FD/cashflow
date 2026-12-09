@@ -1,7 +1,7 @@
 // Stav dat aplikace: OneDrive je zdroj pravdy, IndexedDB jen kopie pro offline (jen ke čtení).
 import { useCallback, useEffect, useState } from 'react'
-import { parseCashflowData, serializeCashflowData, type CashflowData } from '../core/schema.ts'
-import { createEmptyData } from '../core/starter.ts'
+import { parseCashflowData, serializeCashflowData, type CashflowData, type ParseResult } from '../core/schema.ts'
+import { createEmptyData, withDefaultCategories } from '../core/starter.ts'
 import { readCache, writeCache } from './cache.ts'
 import { ConflictError, backupBeforeSave, loadDataFile, saveDataFile } from './onedrive.ts'
 
@@ -19,6 +19,12 @@ export type DataState =
       origin: 'onedrive' | 'cache'
       cachedAt?: string
     }
+
+/** Ověří soubor a doplní výchozí kategorie, které v datech chybí (SPEC.md, sekce 8). */
+function parse(text: string): ParseResult {
+  const result = parseCashflowData(text)
+  return result.ok ? { ok: true, data: withDefaultCategories(result.data) } : result
+}
 
 const errorMessage = (error: unknown) =>
   error instanceof Error ? error.message : 'Něco se pokazilo. Zkus to znovu.'
@@ -38,7 +44,7 @@ export function useCashflowData(signedIn: boolean | null) {
     void (async () => {
       // 1) Hned ukázat lokální kopii, pokud je.
       const cached = await readCache()
-      const parsedCache = cached ? parseCashflowData(cached.text) : null
+      const parsedCache = cached ? parse(cached.text) : null
       const fromCache: DataState | null =
         cached && parsedCache?.ok
           ? { status: 'ready', data: parsedCache.data, text: cached.text, eTag: cached.eTag, origin: 'cache', cachedAt: cached.savedAt }
@@ -54,7 +60,7 @@ export function useCashflowData(signedIn: boolean | null) {
       try {
         const remote = await loadDataFile()
         if (!remote) return set({ status: 'missing' })
-        const parsed = parseCashflowData(remote.text)
+        const parsed = parse(remote.text)
         if (!parsed.ok) return set({ status: 'invalid', errors: parsed.errors })
         await writeCache(remote.text, remote.eTag)
         set({ status: 'ready', data: parsed.data, text: remote.text, eTag: remote.eTag, origin: 'onedrive' })
@@ -95,7 +101,7 @@ export function useCashflowData(signedIn: boolean | null) {
   /** Nahraje startovní data ze souboru. Vrátí chyby, když soubor neprojde kontrolou. */
   const createFromFile = useCallback(
     async (text: string): Promise<string[] | null> => {
-      const parsed = parseCashflowData(text)
+      const parsed = parse(text)
       if (!parsed.ok) return parsed.errors
       await create(parsed.data)
       return null

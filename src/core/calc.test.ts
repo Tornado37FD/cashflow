@@ -167,6 +167,15 @@ describe('freeMoney', () => {
     expect(m.upcoming).toBe(20000 + 300 + 5000 + 400)
     expect(m.value).toBe(150000 - 60000 - 25700)
   })
+
+  it('investiční účet do volných peněz nepatří, do čistého jmění ano', () => {
+    const withInvestment: CashflowData = {
+      ...data,
+      accounts: [...data.accounts, { id: 'invest', name: 'Investiční', scope: 'osobni', kind: 'investicni', currency: 'CZK', balance: 70000, updatedAt: null }],
+    }
+    expect(freeMoney(withInvestment, 'osobni', TODAY).liquid).toBe(150000)
+    expect(netWorth(withInvestment, 'osobni').accounts).toBe(220000)
+  })
 })
 
 describe('overview', () => {

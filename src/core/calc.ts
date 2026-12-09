@@ -183,14 +183,16 @@ export function nextDue(r: Pick<Recurring, 'nextDate' | 'frequency'>, today: Dat
   return date
 }
 
-export type FreeMoney ={ value: number; liquid: number; reserves: number; upcoming: number }
+export type FreeMoney = { value: number; liquid: number; reserves: number; upcoming: number }
 
 /**
  * Volné peníze = zůstatky účtů v Kč − rezervy − pravidelné platby, které ještě do konce měsíce odejdou.
+ * Investiční účet se nepočítá – peníze v akciích nejsou k utracení (do čistého jmění patří).
  * Mezi platby patří výdaje i převody (např. pravidelná investice), ne platby hrazené z rezerv.
  */
 export function freeMoney(data: CashflowData, view: View, today: Date): FreeMoney {
-  const liquid = sum(accountsIn(data, view).filter(isCzk).map((a) => a.balance))
+  const spendable = accountsIn(data, view).filter((a) => isCzk(a) && a.kind !== 'investicni')
+  const liquid = sum(spendable.map((a) => a.balance))
   const reserves = sum(data.reserves.filter((r) => OWN_SCOPES[view].includes(r.scope)).map((r) => r.amount))
   let upcoming = 0
   for (const r of data.recurring) {

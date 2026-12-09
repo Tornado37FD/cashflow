@@ -95,7 +95,7 @@ export function addQuickEntry(data: CashflowData, entry: QuickEntry, makeId: (pr
       accounts = [...accounts, account]
     }
   } else {
-    const czk = data.accounts.filter((a) => a.currency === 'CZK' && a.kind !== 'hotovost')
+    const czk = data.accounts.filter((a) => a.currency === 'CZK' && (a.kind === 'bezny' || a.kind === 'sporici'))
     account = czk.find((a) => a.scope === scope) ?? czk[0]
   }
 
