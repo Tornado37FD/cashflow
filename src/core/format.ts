@@ -152,3 +152,16 @@ export function formatAmount(amount: number, currency: string): string {
   if (currency === 'CZK') return formatCzk(amount)
   return `${amount > 0 ? '+' : ''}${formatMoney(amount, currency)}`
 }
+
+/** Odkaz na web: jen http(s), bez mezer okolo; „auportal.cz/…“ doplní o https://. Jinak null. */
+export function parseLink(text: string): string | null {
+  const trimmed = text.trim()
+  if (!trimmed || /\s/.test(trimmed)) return null
+  const withScheme = /^[a-z][a-z0-9+.-]*:/i.test(trimmed) ? trimmed : `https://${trimmed}`
+  try {
+    const url = new URL(withScheme)
+    return (url.protocol === 'https:' || url.protocol === 'http:') && url.hostname.includes('.') ? url.href : null
+  } catch {
+    return null
+  }
+}

@@ -116,6 +116,14 @@ h3 {
   cursor: default;
 }
 
+/* Odkaz vypadající jako tlačítko (Otevřít odkaz u aktiva). */
+a.btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+}
+
 .notice {
   margin: 0;
   padding: 12px 16px;

@@ -2,13 +2,13 @@
 import { useState } from 'react'
 import { assetMonthly, isoDate, newId, removeItem, upsertItem } from '../core/edit.ts'
 import { envelopeOf, setEnvelope } from '../core/envelopes.ts'
-import { amountToInput, formatCzkValue, formatIsoDate } from '../core/format.ts'
+import { amountToInput, formatCzkValue, formatIsoDate, parseLink } from '../core/format.ts'
 import { METALS } from '../core/market.ts'
 import { vatReserveOf } from '../core/invoices.ts'
 import { setRate } from '../core/rates.ts'
 import { setStockKey, stockKey } from '../data/market.ts'
 import type { Account, Asset, CashflowData, Liability, Reserve } from '../core/schema.ts'
-import { ACCOUNT_KINDS, ASSET_CLASSES, ASSET_GROUPS, CURRENCIES, SCOPES, dropUndefined, optionalAmount, requireAmount, requireName } from './forms.ts'
+import { ACCOUNT_KINDS, ASSET_CLASSES, ASSET_GROUPS, CURRENCIES, SCOPES, dropUndefined, optionalAmount, optionalLink, requireAmount, requireName } from './forms.ts'
 import { Check, Field, FieldGroup, FormSheet, Segmented, type Commit } from './ui.tsx'
 
 type Base = { data: CashflowData; commit: Commit; onClose: () => void }
@@ -116,6 +116,8 @@ export function AssetForm({ data, commit, onClose, item, group: initialGroup }: 
   const [metal, setMetal] = useState(amountToInput(item?.metalValue))
   const [premium, setPremium] = useState(amountToInput(item?.premium))
   const [liquid, setLiquid] = useState(item?.liquid ?? false)
+  const [link, setLink] = useState(item?.link ?? '')
+  const openLink = parseLink(link)
   // Automatická cena (SPEC.md, sekce 9): kusy × cena z internetu, jinak hodnota ručně.
   const [auto, setAuto] = useState(item?.priceSource === 'auto')
   const [ticker, setTicker] = useState(item?.ticker ?? '')
@@ -152,6 +154,7 @@ export function AssetForm({ data, commit, onClose, item, group: initialGroup }: 
       metalValue: coin && !isAuto ? optionalAmount(metal, 'Cena kovu') : item?.metalValue,
       premium: coin ? optionalAmount(premium, 'Prémie') : item?.premium,
       liquid,
+      link: optionalLink(link),
       priceSource: isAuto ? 'auto' : 'rucne',
       updatedAt: isAuto ? (item?.updatedAt ?? null) : changed ? isoDate(new Date()) : (item?.updatedAt ?? null),
     })
@@ -254,6 +257,17 @@ export function AssetForm({ data, commit, onClose, item, group: initialGroup }: 
             <input className="input num" inputMode="decimal" value={premium} onChange={(e) => setPremium(e.target.value)} />
           </Field>
         </>
+      )}
+      <Field
+        label="Odkaz (nepovinné)"
+        hint={assetClass === 'mince' ? 'Třeba stránka mince na AuPortalu. Do hodnoty patří výkupní cena, ne prodejní.' : 'Stránka, kde hodnotu zkontroluješ.'}
+      >
+        <input className="input" type="url" inputMode="url" value={link} onChange={(e) => setLink(e.target.value)} placeholder="https://" autoComplete="off" spellCheck={false} />
+      </Field>
+      {openLink && (
+        <a className="btn btn-ghost" href={openLink} target="_blank" rel="noopener noreferrer">
+          Otevřít odkaz
+        </a>
       )}
       <Check label="Dá se rychle prodat" checked={liquid} onChange={setLiquid} />
     </FormSheet>

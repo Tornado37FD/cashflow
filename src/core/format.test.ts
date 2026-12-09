@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { amountToInput, dateToInput, formatAmount, formatCompact, formatCzk, formatCzkValue, formatDate, formatIsoDate, formatMoney, formatMonth, formatMonths, formatPercent, formatRate, maskDate, parseAmount, parseInputDate, plural } from './format.ts'
+import { amountToInput, dateToInput, formatAmount, formatCompact, formatCzk, formatCzkValue, formatDate, formatIsoDate, formatMoney, formatMonth, formatMonths, formatPercent, formatRate, maskDate, parseAmount, parseInputDate, parseLink, plural } from './format.ts'
 
 // Intl v cs-CZ odděluje tisíce i měnu nezlomitelnou mezerou – pro čitelnost testu ji nahradíme obyčejnou.
 const plain = (s: string) => s.replace(/\s/g, ' ')
@@ -149,5 +149,16 @@ describe('formatCompact', () => {
     expect(plain(formatCompact(20000))).toBe('20 tis.')
     expect(plain(formatCompact(1250000))).toBe('1,3 mil.')
     expect(formatCompact(0)).toBe('0')
+  })
+})
+
+describe('parseLink', () => {
+  it('bere jen odkazy na web, bez https doplní', () => {
+    expect(parseLink(' https://www.example.cz/mince/1 ')).toBe('https://www.example.cz/mince/1')
+    expect(parseLink('example.cz/mince')).toBe('https://example.cz/mince')
+    expect(parseLink('javascript:alert(1)')).toBeNull()
+    expect(parseLink('mince stribro')).toBeNull()
+    expect(parseLink('nic')).toBeNull()
+    expect(parseLink('')).toBeNull()
   })
 })

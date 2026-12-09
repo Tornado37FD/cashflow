@@ -1,5 +1,5 @@
 // Popisky a kontrola políček pro formuláře.
-import { parseAmount, parseInputDate } from '../core/format.ts'
+import { parseAmount, parseInputDate, parseLink } from '../core/format.ts'
 import type { Account, Asset, Category, Recurring, Scope } from '../core/schema.ts'
 import type { Option } from './ui.tsx'
 
@@ -88,6 +88,13 @@ export function requireAmount(text: string, label: string): number {
 /** Prázdné políčko = hodnota není (undefined). */
 export function optionalAmount(text: string, label: string): number | undefined {
   return text.trim() === '' ? undefined : requireAmount(text, label)
+}
+
+export function optionalLink(text: string): string | undefined {
+  if (text.trim() === '') return undefined
+  const link = parseLink(text)
+  if (!link) throw new Error('Odkaz: vlož adresu stránky, třeba https://www.auportal.cz/…')
+  return link
 }
 
 /** Odstraní nepovinná pole s hodnotou undefined, ať se do souboru neukládají. */
