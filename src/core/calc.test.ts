@@ -381,3 +381,28 @@ describe('overview ze skutečnosti', () => {
     expect(o.basis).toEqual({ kind: 'plan', missingMonth: '2026-11' })
   })
 })
+
+describe('účty a platby v cizí měně', () => {
+  const withRates = (rates: Record<string, number>): CashflowData => {
+    let d = withTransactions([...OTHER_MONTHS, ...NOVEMBER])
+    d = { ...d, accounts: d.accounts.map((a) => (a.id === 'eur' ? { ...a, balance: 1000 } : a)) }
+    return { ...d, settings: { ...d.settings, rates: Object.fromEntries(Object.entries(rates).map(([c, rate]) => [c, { rate, date: '2026-12-09' }])) } }
+  }
+
+  it('bez kurzu se nezapočítají', () => {
+    const d = withRates({})
+    expect(netWorth(d, 'osobni').foreignAccounts.map((a) => a.id)).toEqual(['usd', 'eur'])
+    expect(actualMonth(d, 'osobni', '2026-11').foreign).toBe(1)
+  })
+
+  it('s kurzem se přepočtou do čistého jmění, volných peněz i skutečnosti', () => {
+    const d = withRates({ EUR: 25, USD: 20 })
+    const worth = netWorth(d, 'osobni')
+    expect(worth.foreignAccounts).toEqual([])
+    expect(worth.accounts).toBe(150000 + 4000 + 25000) // + 200 USD hotovost + 1000 EUR
+    expect(freeMoney(d, 'osobni', TODAY).liquid).toBe(150000 + 4000 + 25000)
+    const m = actualMonth(d, 'osobni', '2026-11')
+    expect(m.foreign).toBe(0)
+    expect(m.expenses).toBe(23400 + 250) // −10 EUR za jídlo
+  })
+})

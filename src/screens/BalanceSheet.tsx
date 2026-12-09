@@ -1,9 +1,10 @@
 // Rozvaha (SPEC.md, sekce 5.3): podle Kiyosakiho / účetně, s ručním přidáváním a úpravami.
 import { useState } from 'react'
 import { accounting, kiyosaki } from '../core/balance.ts'
-import { formatChange, formatCzk, formatCzkValue, formatMoney } from '../core/format.ts'
+import { formatChange, formatCzk, formatCzkValue, formatIsoDate, formatMoney, formatRate } from '../core/format.ts'
+import { foreignCurrencies, rateOf, toCzk } from '../core/rates.ts'
 import type { Account, Asset, CashflowData, Liability, Reserve } from '../core/schema.ts'
-import { AccountForm, AssetForm, LiabilityForm, ReserveForm } from './BalanceForms.tsx'
+import { AccountForm, AssetForm, LiabilityForm, RateForm, ReserveForm } from './BalanceForms.tsx'
 import { ACCOUNT_KINDS, groupLabel, scopeLabel } from './forms.ts'
 import { AddButton, Row, Segmented, type Commit } from './ui.tsx'
 import { signClass } from './views.ts'
@@ -15,6 +16,7 @@ type Editing =
   | { type: 'asset'; item?: Asset; group?: Asset['group'] }
   | { type: 'liability'; item?: Liability }
   | { type: 'reserve'; item?: Reserve }
+  | { type: 'rate'; currency: string }
 
 type Props = { data: CashflowData; canEdit: boolean; commit: Commit }
 
@@ -45,6 +47,7 @@ export function BalanceSheet({ data, canEdit, commit }: Props) {
       {editing?.type === 'asset' && <AssetForm {...form} item={editing.item} group={editing.group} />}
       {editing?.type === 'liability' && <LiabilityForm {...form} item={editing.item} />}
       {editing?.type === 'reserve' && <ReserveForm {...form} item={editing.item} />}
+      {editing?.type === 'rate' && <RateForm {...form} currency={editing.currency} />}
     </>
   )
 }
@@ -173,9 +176,12 @@ function growthSub(a: Asset): string | undefined {
 const kindLabel = (kind: Account['kind']) => ACCOUNT_KINDS.find((o) => o.id === kind)?.label.toLowerCase() ?? kind
 
 function AccountingView({ data, canEdit, edit, add }: ViewProps) {
+  const [today] = useState(() => new Date())
   const a = accounting(data)
   const w = a.netWorth
   const firmReserves = a.reserves.filter((r) => r.scope === 'firma')
+  const currencies = foreignCurrencies(data)
+  const inCzk = (acc: Account) => (acc.currency === 'CZK' ? null : toCzk(data, acc.balance, acc.currency))
 
   return (
     <>
@@ -183,19 +189,45 @@ function AccountingView({ data, canEdit, edit, add }: ViewProps) {
         <CardHead title="Majetek" value={formatCzkValue(a.property)} />
         <h3 className="subhead">Účty</h3>
         <div className="list">
-          {a.accounts.map((acc) => (
-            <Row
-              key={acc.id}
-              title={acc.name}
-              sub={`${scopeLabel(acc.scope)} · ${kindLabel(acc.kind)}${acc.currency !== 'CZK' ? ' · nezapočteno' : ''}`}
-              value={formatMoney(acc.balance, acc.currency)}
-              valueClass={acc.balance < 0 ? 'minus' : ''}
-              onClick={edit({ type: 'account', item: acc })}
-            />
-          ))}
+          {a.accounts.map((acc) => {
+            const czk = inCzk(acc)
+            return (
+              <Row
+                key={acc.id}
+                title={acc.name}
+                sub={`${scopeLabel(acc.scope)} · ${kindLabel(acc.kind)}${rateOf(data, acc.currency) === null ? ' · nezapočteno, chybí kurz' : ''}`}
+                value={formatMoney(acc.balance, acc.currency)}
+                valueClass={acc.balance < 0 ? 'minus' : ''}
+                valueSub={czk === null ? undefined : `≈ ${formatCzkValue(czk)}`}
+                onClick={edit({ type: 'account', item: acc })}
+              />
+            )
+          })}
           {a.accounts.length === 0 && <p className="hint">Zatím žádný účet.</p>}
         </div>
         {canEdit && <AddButton label="Přidat účet" onClick={add({ type: 'account' })} />}
+        {currencies.length > 0 && (
+          <>
+            <h3 className="subhead">Kurzy</h3>
+            <div className="list">
+              {currencies.map((currency) => {
+                const entry = data.settings.rates?.[currency]
+                const rate = rateOf(data, currency)
+                return (
+                  <Row
+                    key={currency}
+                    title={rate === null ? currency : `1 ${currency} = ${formatRate(rate)} Kč`}
+                    sub={rate === null ? 'Chybí kurz, bez něj se částky v této měně nezapočítají.' : entry ? `zadáno ${formatIsoDate(entry.date, today)}` : undefined}
+                    value={canEdit ? (rate === null ? 'Zadat' : 'Změnit') : undefined}
+                    valueClass={rate === null ? 'warn' : 'muted'}
+                    onClick={edit({ type: 'rate', currency })}
+                  />
+                )
+              })}
+            </div>
+            <p className="hint">Ručně zadaný kurz, automatické kurzy ČNB přijdou později.</p>
+          </>
+        )}
         <h3 className="subhead">Aktiva</h3>
         <div className="list">
           {a.assets.map((asset) => (
@@ -246,7 +278,9 @@ function AccountingView({ data, canEdit, edit, add }: ViewProps) {
             <dd className={signClass(-w.obligations)}>{formatCzk(-w.obligations)}</dd>
           </div>
         </dl>
-        {w.foreignAccounts.length > 0 && <p className="hint">Bez účtů v cizí měně.</p>}
+        {w.foreignAccounts.length > 0 && (
+          <p className="hint">Bez účtů v {[...new Set(w.foreignAccounts.map((acc) => acc.currency))].join(' a ')}, chybí kurz. Zadáš ho výš v části Kurzy.</p>
+        )}
       </section>
     </>
   )

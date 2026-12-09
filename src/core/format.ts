@@ -31,6 +31,13 @@ export function formatPercent(fraction: number): string {
   return percent.format(fraction)
 }
 
+const rateFormat = new Intl.NumberFormat('cs-CZ', { minimumFractionDigits: 2, maximumFractionDigits: 3 })
+
+/** Kurz: 25,10 (Kč za 1 EUR). */
+export function formatRate(rate: number): string {
+  return rateFormat.format(rate)
+}
+
 /** Počet měsíců: 3,1 měs. */
 export function formatMonths(months: number): string {
   return `${oneDecimal.format(months)} měs.`

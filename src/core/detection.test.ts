@@ -122,3 +122,14 @@ describe('suggestionToRecurring', () => {
     expect(suggestionToRecurring(software)).toMatchObject({ category: 'naklady-firmy', isSubscription: false, scope: 'firma' })
   })
 })
+
+describe('opakované platby v cizí měně', () => {
+  const eur = (date: string): Transaction => ({ ...pay('FIKTIVNI HRA', date, 9.99), currency: 'EUR', accountId: 'eur' })
+  const withEur: CashflowData = { ...data, transactions: [...transactions, eur('2026-10-20'), eur('2026-11-20')] }
+
+  it('bez kurzu se nenabídnou, s kurzem v Kč', () => {
+    expect(detectRecurring(withEur, TODAY).map((s) => s.name)).not.toContain('FIKTIVNI HRA')
+    const rated: CashflowData = { ...withEur, settings: { ...withEur.settings, rates: { EUR: { rate: 25, date: '2026-12-09' } } } }
+    expect(detectRecurring(rated, TODAY).find((s) => s.name === 'FIKTIVNI HRA')).toMatchObject({ amount: 249.75, frequency: 'mesicne' })
+  })
+})

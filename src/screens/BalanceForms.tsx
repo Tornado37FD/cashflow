@@ -2,6 +2,7 @@
 import { useState } from 'react'
 import { assetMonthly, isoDate, newId, removeItem, upsertItem } from '../core/edit.ts'
 import { amountToInput } from '../core/format.ts'
+import { setRate } from '../core/rates.ts'
 import type { Account, Asset, CashflowData, Liability, Reserve } from '../core/schema.ts'
 import { ACCOUNT_KINDS, ASSET_CLASSES, ASSET_GROUPS, CURRENCIES, SCOPES, dropUndefined, optionalAmount, requireAmount, requireName } from './forms.ts'
 import { Check, Field, FieldGroup, FormSheet, Segmented, type Commit } from './ui.tsx'
@@ -9,7 +10,7 @@ import { Check, Field, FieldGroup, FormSheet, Segmented, type Commit } from './u
 type Base = { data: CashflowData; commit: Commit; onClose: () => void }
 
 function balanceHint(kind: Account['kind'], currency: Account['currency']): string | undefined {
-  if (currency !== 'CZK') return 'Účty v cizí měně se do součtů zatím nezapočítávají.'
+  if (currency !== 'CZK') return 'Do součtů se přepočte kurzem, který zadáš v Rozvaze (Účetně › Kurzy).'
   if (kind === 'investicni') return 'Jen peníze na investičním účtu, akcie a ETF patří do aktiv. Počítá se do čistého jmění, ne do volných peněz.'
   return undefined
 }
@@ -69,6 +70,26 @@ export function AccountForm({ data, commit, onClose, item, prefill, onSaved }: B
           <input className="input num" value={accountNumber} onChange={(e) => setAccountNumber(e.target.value)} placeholder="123456789/3030" />
         </Field>
       )}
+    </FormSheet>
+  )
+}
+
+/** Ručně zadaný kurz (SPEC.md, sekce 6: měnové účty), než přijdou automatické kurzy ČNB. */
+export function RateForm({ data, commit, onClose, currency }: Base & { currency: string }) {
+  const current = data.settings.rates?.[currency]?.rate
+  const [rate, setRateText] = useState(amountToInput(current))
+
+  const submit = async () => {
+    const value = requireAmount(rate, 'Kurz')
+    if (value <= 0) throw new Error('Kurz musí být větší než nula.')
+    await commit(setRate(data, currency, value, isoDate(new Date())))
+  }
+
+  return (
+    <FormSheet title={`Kurz ${currency}`} onClose={onClose} onSubmit={submit}>
+      <Field label={`Kolik Kč stojí 1 ${currency}`} hint="Třeba kurz ČNB z cnb.cz. Platí pro všechny zůstatky a platby v této měně, dokud ho nezměníš.">
+        <input className="input input-big num" inputMode="decimal" value={rate} onChange={(e) => setRateText(e.target.value)} placeholder="0" data-autofocus />
+      </Field>
     </FormSheet>
   )
 }

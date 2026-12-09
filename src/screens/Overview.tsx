@@ -71,7 +71,7 @@ export function Overview({ data, view, onViewChange, canEdit, commit, onOpenImpo
         <section className="card stack">
           <p className="label">Čisté jmění</p>
           <p className={`mid num ${netWorth.value < 0 ? 'minus' : ''}`}>{formatCzkValue(netWorth.value)}</p>
-          {netWorth.foreignAccounts.length > 0 && <p className="hint">Bez účtů v cizí měně.</p>}
+          {netWorth.foreignAccounts.length > 0 && <p className="hint">Bez {[...new Set(netWorth.foreignAccounts.map((a) => a.currency))].join(' a ')}, chybí kurz.</p>}
         </section>
         <section className="card stack">
           <p className="label">Rezerva</p>
@@ -169,7 +169,7 @@ function CashflowNote({ basis, today }: { basis: Basis; today: Date }) {
       {basis.unsorted > 0 && (
         <p className="hint">Neroztříděné platby se zatím počítají podle znaménka jako příjem nebo výdaj.</p>
       )}
-      {basis.foreign > 0 && <p className="hint">Bez plateb v cizí měně, kurzy přijdou později.</p>}
+      {basis.foreign > 0 && <p className="hint">Bez plateb v cizí měně, chybí kurz. Zadáš ho v Rozvaze › Účetně.</p>}
     </>
   )
 }

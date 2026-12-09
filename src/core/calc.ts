@@ -3,7 +3,8 @@
 // Dokud není výpis z banky za poslední celý měsíc, berou se měsíční příjmy a výdaje z aktivních
 // pravidelných plateb (plán). Pak ze skutečných plateb (actualMonth, overview).
 // Aktiva a závazky vstupují jen do čistého jmění a pasivního příjmu.
-// Účty a platby v cizí měně se do součtů nezapočítávají (kurzy přijdou později).
+// Účty a platby v EUR a USD se přepočtou ručně zadaným kurzem (rates.ts). Bez kurzu se nezapočítají.
+import { rateOf } from './rates.ts'
 import type { Account, CashflowData, Category, Recurring, Scope } from './schema.ts'
 
 export type View = 'osobni' | 'firma' | 'vse'
@@ -92,7 +93,11 @@ function carryingAssets(data: CashflowData, view: View): number {
   return data.assets.reduce((total, a) => (a.group === 'nosi' && a.monthlyCashflow > 0 ? total + a.monthlyCashflow : total), 0)
 }
 
-const isCzk = (a: Account) => a.currency === 'CZK'
+/** Zůstatek účtu v Kč, null když chybí kurz. */
+const balanceCzk = (data: CashflowData, a: Account) => {
+  const rate = rateOf(data, a.currency)
+  return rate === null ? null : a.balance * rate
+}
 const accountsIn = (data: CashflowData, view: View) => data.accounts.filter((a) => OWN_SCOPES[view].includes(a.scope))
 const sum = (values: number[]) => values.reduce((total, v) => total + v, 0)
 
@@ -102,7 +107,7 @@ export type NetWorth = {
   accounts: number
   liabilities: number
   obligations: number // rezervy na DPH a daně
-  foreignAccounts: Account[] // nezapočtené účty v cizí měně
+  foreignAccounts: Account[] // nezapočtené účty v cizí měně (chybí kurz)
 }
 
 /**
@@ -113,7 +118,7 @@ export function netWorth(data: CashflowData, view: View): NetWorth {
   const accounts = accountsIn(data, view)
   const assets = view === 'firma' ? 0 : sum(data.assets.map((a) => a.currentValue))
   const liabilities = view === 'firma' ? 0 : sum(data.liabilities.map((l) => l.principal))
-  const balances = sum(accounts.filter(isCzk).map((a) => a.balance))
+  const balances = sum(accounts.map((a) => balanceCzk(data, a) ?? 0))
   const obligations = view === 'osobni' ? 0 : sum(data.reserves.filter((r) => r.scope === 'firma').map((r) => r.amount))
   return {
     value: assets + balances - liabilities - obligations,
@@ -121,7 +126,7 @@ export function netWorth(data: CashflowData, view: View): NetWorth {
     accounts: balances,
     liabilities,
     obligations,
-    foreignAccounts: accounts.filter((a) => !isCzk(a)),
+    foreignAccounts: accounts.filter((a) => balanceCzk(data, a) === null),
   }
 }
 
@@ -189,13 +194,13 @@ export function nextDue(r: Pick<Recurring, 'nextDate' | 'frequency'>, today: Dat
 export type FreeMoney = { value: number; liquid: number; reserves: number; upcoming: number }
 
 /**
- * Volné peníze = zůstatky účtů v Kč − rezervy − pravidelné platby, které ještě do konce měsíce odejdou.
+ * Volné peníze = zůstatky účtů (EUR a USD přepočtené kurzem) − rezervy − pravidelné platby, které ještě do konce měsíce odejdou.
  * Investiční účet se nepočítá – peníze v akciích nejsou k utracení (do čistého jmění patří).
  * Mezi platby patří výdaje i převody (např. pravidelná investice), ne platby hrazené z rezerv.
  */
 export function freeMoney(data: CashflowData, view: View, today: Date): FreeMoney {
-  const spendable = accountsIn(data, view).filter((a) => isCzk(a) && a.kind !== 'investicni')
-  const liquid = sum(spendable.map((a) => a.balance))
+  const spendable = accountsIn(data, view).filter((a) => a.kind !== 'investicni')
+  const liquid = sum(spendable.map((a) => balanceCzk(data, a) ?? 0))
   const reserves = sum(data.reserves.filter((r) => OWN_SCOPES[view].includes(r.scope)).map((r) => r.amount))
   let upcoming = 0
   for (const r of data.recurring) {
@@ -239,7 +244,7 @@ export type ActualMonth = MonthlyCashflow & {
   month: string
   passive: number // příjmy v pasivních kategoriích
   unsorted: number // započtené platby bez kategorie (podle znaménka)
-  foreign: number // nezapočtené platby v cizí měně
+  foreign: number // nezapočtené platby v cizí měně (chybí kurz)
 }
 
 /**
@@ -265,21 +270,23 @@ export function actualMonth(data: CashflowData, view: View, month: string): Actu
   for (const t of data.transactions) {
     if (!t.date.startsWith(month) || !inView(view, t.scope)) continue
     if (t.source === 'rucne' && !cashAccounts.has(t.accountId)) continue
-    if (t.currency !== 'CZK') {
+    const rate = rateOf(data, t.currency)
+    if (rate === null) {
       foreign++
       continue
     }
+    const amount = t.amount * rate
     const category = t.category ? findCategory(data.categories, t.category) : undefined
     if (!t.category) unsorted++
     const kind = category?.kind ?? t.type
     if (kind === 'prijem') {
-      if (t.scope === 'firma') incomeBusiness += t.amount
-      else incomePersonal += t.amount
-      if (category?.passive) passive += t.amount
+      if (t.scope === 'firma') incomeBusiness += amount
+      else incomePersonal += amount
+      if (category?.passive) passive += amount
     } else if (kind === 'vydaj') {
-      expenses -= t.amount
-    } else if (kind === 'prevod' && view === 'osobni' && withdrawal && category?.id === withdrawal && t.amount > 0) {
-      incomePersonal += t.amount
+      expenses -= amount
+    } else if (kind === 'prevod' && view === 'osobni' && withdrawal && category?.id === withdrawal && amount > 0) {
+      incomePersonal += amount
     }
   }
   const income = incomePersonal + incomeBusiness

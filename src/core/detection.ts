@@ -3,13 +3,14 @@
 // jako subskripce nebo pravidelná platba. Čisté funkce bez UI.
 import { findCategory, importRange, nextDue } from './calc.ts'
 import { isoDate } from './edit.ts'
+import { rateOf } from './rates.ts'
 import type { CashflowData, Recurring, Scope, Transaction } from './schema.ts'
 import { normalize } from './sorting.ts'
 
 export type Suggestion = {
   key: string // pohled + protistrana, podle něj si aplikace pamatuje „Skrýt“
   name: string // protistrana z poslední platby
-  amount: number // poslední částka, kladně
+  amount: number // poslední částka v Kč (EUR a USD přepočtené kurzem), kladně
   frequency: 'mesicne' | 'rocne'
   nextDate: string // příští platba odhadem (dnes nebo později)
   category?: string // kategorie poslední platby, když je roztříděná
@@ -35,12 +36,12 @@ const close = (a: number, b: number) => Math.max(a, b) <= Math.min(a, b) * TOLER
 
 export const suggestionKey = (scope: Scope, who: string) => `${scope}|${normalize(who)}`
 
-/** Odchozí platby z výpisu v Kč podle protistrany (v rámci osobní / firma). */
+/** Odchozí platby z výpisu podle protistrany (v rámci osobní / firma). Cizí měna jen se zadaným kurzem. */
 function byCounterparty(data: CashflowData): Map<string, Transaction[]> {
   const skipped = new Set(SKIPPED.map((ref) => findCategory(data.categories, ref)?.id ?? ref))
   const groups = new Map<string, Transaction[]>()
   for (const t of data.transactions) {
-    if (t.source !== 'airbank-csv' || t.amount >= 0 || t.currency !== 'CZK') continue
+    if (t.source !== 'airbank-csv' || t.amount >= 0 || rateOf(data, t.currency) === null) continue
     if (t.category && skipped.has(t.category)) continue
     const who = t.counterparty ?? t.counterpartyAccount
     if (!who) continue
@@ -109,7 +110,7 @@ export function detectRecurring(data: CashflowData, today: Date): Suggestion[] {
       const suggestion: Suggestion = {
         key,
         name: latest.counterparty ?? latest.counterpartyAccount ?? key,
-        amount: Math.abs(latest.amount),
+        amount: Math.round(Math.abs(latest.amount) * (rateOf(data, latest.currency) ?? 1) * 100) / 100,
         frequency: period.frequency,
         nextDate: isoDate(nextDue({ nextDate: latest.date, frequency: period.frequency }, today) ?? today),
         scope: latest.scope,
