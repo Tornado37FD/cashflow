@@ -5,6 +5,7 @@
 // Aktiva a závazky vstupují jen do čistého jmění a pasivního příjmu.
 // Účty a platby v EUR a USD se přepočtou ručně zadaným kurzem (rates.ts). Bez kurzu se nezapočítají.
 import { rateOf } from './rates.ts'
+import { receivablesTotal } from './receivables.ts'
 import type { Account, CashflowData, Category, Recurring, Scope } from './schema.ts'
 
 export type View = 'osobni' | 'firma' | 'vse'
@@ -105,13 +106,14 @@ export type NetWorth = {
   value: number
   assets: number
   accounts: number
+  receivables: number // nezaplacené vystavené faktury (jen Firma a Vše)
   liabilities: number
   obligations: number // rezervy na DPH a daně
   foreignAccounts: Account[] // nezapočtené účty v cizí měně (chybí kurz)
 }
 
 /**
- * Čisté jmění = aktiva + zůstatky účtů − závazky − rezervy na DPH a daně.
+ * Čisté jmění = aktiva + zůstatky účtů + nezaplacené vystavené faktury − závazky − rezervy na DPH a daně.
  * Jako DPH a daně se berou firemní rezervy. Osobní rezerva (finanční polštář) jsou pořád tvoje peníze.
  */
 export function netWorth(data: CashflowData, view: View): NetWorth {
@@ -120,10 +122,12 @@ export function netWorth(data: CashflowData, view: View): NetWorth {
   const liabilities = view === 'firma' ? 0 : sum(data.liabilities.map((l) => l.principal))
   const balances = sum(accounts.map((a) => balanceCzk(data, a) ?? 0))
   const obligations = view === 'osobni' ? 0 : sum(data.reserves.filter((r) => r.scope === 'firma').map((r) => r.amount))
+  const receivables = view === 'osobni' ? 0 : receivablesTotal(data)
   return {
-    value: assets + balances - liabilities - obligations,
+    value: assets + balances + receivables - liabilities - obligations,
     assets,
     accounts: balances,
+    receivables,
     liabilities,
     obligations,
     foreignAccounts: accounts.filter((a) => balanceCzk(data, a) === null),

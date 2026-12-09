@@ -1,15 +1,18 @@
-// Import CSV z Air Bank (SPEC.md, sekce 5.5 a 6): výběr souborů, přiřazení k účtu, náhled,
-// uložení s automatickým tříděním a fronta k roztřídění zbytku.
+// Import CSV z Air Bank a faktur z Fakturoidu (SPEC.md, sekce 5.5 a 6): výběr souborů, přiřazení
+// k účtu, náhled, uložení s automatickým tříděním a fronta k roztřídění zbytku. Export z Fakturoidu
+// se pozná podle hlavičky; faktury se spárují s platbami a DPH jde do rezervy (core/invoices.ts).
 import { useRef, useState, type ChangeEvent } from 'react'
 import { decodeText, readAirBankCsv, type BankFilePart } from '../core/airbank.ts'
 import { findCategory } from '../core/calc.ts'
 import { cashCountDue, countCash } from '../core/cash.ts'
 import { detectRecurring } from '../core/detection.ts'
 import { findCashAccount, isoDate } from '../core/edit.ts'
-import { formatAmount, formatCzkValue, formatDate, formatIsoDate, parseAmount, plural, pluralForm } from '../core/format.ts'
+import { isFakturoidCsv, readFakturoidCsv } from '../core/fakturoid.ts'
+import { formatAmount, formatCzk, formatCzkValue, formatDate, formatIsoDate, formatMoney, parseAmount, plural, pluralForm } from '../core/format.ts'
 import { applyImport, candidateAccounts, importedSummary, matchAccount, previewPart, type ImportItem, type PartPreview } from '../core/importer.ts'
+import { defaultVatFrom, importInvoices, invoiceEffects, syncInvoices, type InvoiceEffects } from '../core/invoices.ts'
 import { autoSort, unsortedGroups } from '../core/sorting.ts'
-import type { Account, CashflowData } from '../core/schema.ts'
+import type { Account, CashflowData, Invoice } from '../core/schema.ts'
 import { AccountForm } from './BalanceForms.tsx'
 import { ErrorList } from './ErrorList.tsx'
 import { SortQueue } from './SortQueue.tsx'
@@ -19,10 +22,22 @@ import { signClass } from './views.ts'
 type Props = { data: CashflowData; canEdit: boolean; commit: Commit }
 
 type Loaded = { key: string; part: BankFilePart }
-type Done = { added: number; sorted: number; duplicates: number }
+type InvoiceFile = { fileName: string; invoices: Invoice[]; skipped: number }
+type Done = {
+  payments: boolean // ukládaly se i platby z výpisu
+  added: number
+  sorted: number
+  duplicates: number
+  invoices: { added: number; updated: number } | null
+  effects: InvoiceEffects
+}
 
 const PAYMENTS: [string, string, string] = ['platba', 'platby', 'plateb']
 const NEW_PAYMENTS: [string, string, string] = ['nová platba', 'nové platby', 'nových plateb']
+const INVOICES: [string, string, string] = ['faktura', 'faktury', 'faktur']
+const NEW_INVOICES: [string, string, string] = ['nová faktura', 'nové faktury', 'nových faktur']
+const CHANGED_INVOICES: [string, string, string] = ['změněná', 'změněné', 'změněných']
+const STATUS_LABEL: Record<Invoice['status'], string> = { ceka: 'čeká na zaplacení', zaplaceno: 'zaplacená', stornovano: 'stornovaná' }
 const NEW_ACCOUNT = '__novy'
 // Android u některých souborů CSV nehlásí typ text/csv – bez dalších typů by je nešlo vybrat.
 const ACCEPT = '.csv,text/csv,text/comma-separated-values,application/csv,application/vnd.ms-excel,text/plain'
@@ -37,6 +52,8 @@ export function ImportScreen({ data, canEdit, commit }: Props) {
   const [today] = useState(() => new Date())
   const fileInput = useRef<HTMLInputElement>(null)
   const [files, setFiles] = useState<Loaded[] | null>(null)
+  const [invoiceFile, setInvoiceFile] = useState<InvoiceFile | null>(null)
+  const [vatFrom, setVatFrom] = useState(() => defaultVatFrom(isoDate(today)))
   const [fileErrors, setFileErrors] = useState<string[]>([])
   const [picks, setPicks] = useState<Record<string, string>>({})
   const [newAccountFor, setNewAccountFor] = useState<Loaded | null>(null)
@@ -52,12 +69,22 @@ export function ImportScreen({ data, canEdit, commit }: Props) {
     if (list.length === 0) return
     const loaded: Loaded[] = []
     const errors: string[] = []
+    let invoices: InvoiceFile | null = null
     for (const file of list) {
-      const result = readAirBankCsv(file.name, decodeText(await file.arrayBuffer()))
+      const text = decodeText(await file.arrayBuffer())
+      if (isFakturoidCsv(text)) {
+        const result = readFakturoidCsv(text)
+        if (!result.ok) errors.push(`${file.name}: ${result.error}`)
+        else if (invoices) invoices = { fileName: `${invoices.fileName}, ${file.name}`, invoices: [...invoices.invoices, ...result.invoices], skipped: invoices.skipped + result.skipped }
+        else invoices = { fileName: file.name, invoices: result.invoices, skipped: result.skipped }
+        continue
+      }
+      const result = readAirBankCsv(file.name, text)
       if (result.ok) result.parts.forEach((part, i) => loaded.push({ key: `${file.name}#${i}`, part }))
       else errors.push(`${file.name}: ${result.error}`)
     }
     setFiles(loaded)
+    setInvoiceFile(invoices)
     setFileErrors(errors)
     setPicks({})
     setError(null)
@@ -75,6 +102,9 @@ export function ImportScreen({ data, canEdit, commit }: Props) {
   const withRows = (files ?? []).filter((f) => f.part.rows.length > 0)
   const unassigned = withRows.filter((f) => !accountOf(f))
   const freshCount = [...previews.values()].reduce((sum, p) => sum + p.fresh.length, 0)
+  const invoicePreview = invoiceFile ? importInvoices(data, invoiceFile.invoices) : null
+  const invoiceCount = invoicePreview ? invoicePreview.added + invoicePreview.updated : 0
+  const saveParts = [freshCount > 0 && plural(freshCount, NEW_PAYMENTS), invoiceCount > 0 && plural(invoiceCount, INVOICES)].filter(Boolean)
 
   const save = async () => {
     const items: ImportItem[] = withRows.flatMap((f) => {
@@ -84,10 +114,24 @@ export function ImportScreen({ data, canEdit, commit }: Props) {
     setBusy(true)
     setError(null)
     try {
-      const result = applyImport(data, items, isoDate(new Date()))
-      await commit(result.data)
-      setDone({ added: result.added, sorted: result.sorted, duplicates: result.duplicates })
+      let next = data
+      const payments = items.length > 0 ? applyImport(data, items, isoDate(new Date())) : null
+      if (payments) next = payments.data
+      const invoices = invoiceFile ? importInvoices(next, invoiceFile.invoices, vatFrom || undefined) : null
+      if (invoices) next = invoices.data
+      // Spárování a rezerva DPH se dělají i při ukládání, tady kvůli zprávě, co se změnilo.
+      const synced = syncInvoices(next)
+      await commit(synced)
+      setDone({
+        payments: payments !== null,
+        added: payments?.added ?? 0,
+        sorted: payments?.sorted ?? 0,
+        duplicates: payments?.duplicates ?? 0,
+        invoices: invoices && { added: invoices.added, updated: invoices.updated },
+        effects: invoiceEffects(data, synced),
+      })
       setFiles(null)
+      setInvoiceFile(null)
       setFileErrors([])
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Uložení se nepovedlo. Zkus to znovu.')
@@ -116,6 +160,7 @@ export function ImportScreen({ data, canEdit, commit }: Props) {
 
   const reset = () => {
     setFiles(null)
+    setInvoiceFile(null)
     setFileErrors([])
     setPicks({})
     setError(null)
@@ -126,21 +171,35 @@ export function ImportScreen({ data, canEdit, commit }: Props) {
       {done && (
         <section className="card stack">
           <h2>Hotovo</h2>
-          <p>
-            {pluralForm(done.added, ['Uložena', 'Uloženy', 'Uloženo'])} {plural(done.added, NEW_PAYMENTS)}
-            {done.added > 0 && `, z toho ${done.sorted} ${pluralForm(done.sorted, ['se roztřídila sama', 'se roztřídily samy', 'se roztřídilo samo'])}`}.
-          </p>
+          {done.payments && (
+            <p>
+              {pluralForm(done.added, ['Uložena', 'Uloženy', 'Uloženo'])} {plural(done.added, NEW_PAYMENTS)}
+              {done.added > 0 && `, z toho ${done.sorted} ${pluralForm(done.sorted, ['se roztřídila sama', 'se roztřídily samy', 'se roztřídilo samo'])}`}.
+            </p>
+          )}
           {done.duplicates > 0 && (
             <p className="muted">
               {plural(done.duplicates, ['platba už v datech byla', 'platby už v datech byly', 'plateb už v datech bylo'])}, nic se nezdvojilo.
             </p>
           )}
-          <p className="hint">Přehled počítá ze skutečných plateb za poslední celý měsíc.</p>
+          {done.invoices && (
+            <p>
+              Faktury: {[plural(done.invoices.added, NEW_INVOICES), done.invoices.updated > 0 && `${done.invoices.updated} ${pluralForm(done.invoices.updated, CHANGED_INVOICES)}`].filter(Boolean).join(', ')}.
+            </p>
+          )}
+          {done.effects.paid.length > 0 && (
+            <p>
+              Podle výpisu {pluralForm(done.effects.paid.length, ['je zaplacená faktura', 'jsou zaplacené faktury', 'je zaplacených faktur'])}{' '}
+              {done.effects.paid.map((i) => i.number).join(', ')}. Platba je v kategorii Faktura.
+            </p>
+          )}
+          {done.effects.vatChange !== 0 && <p>Rezerva DPH k odvodu: {formatCzk(done.effects.vatChange)}.</p>}
+          {done.payments && <p className="hint">Přehled počítá ze skutečných plateb za poslední celý měsíc.</p>}
           {suggestions > 0 && <p className="hint">Opakované platby k přidání do pravidelných: {suggestions}. Najdeš je v záložce Subskripce.</p>}
         </section>
       )}
 
-      {done && canEdit && <CashStep data={data} commit={commit} today={today} />}
+      {done?.payments && canEdit && <CashStep data={data} commit={commit} today={today} />}
 
       {!files && unsorted > 0 && (
         <section className="card stack">
@@ -160,10 +219,11 @@ export function ImportScreen({ data, canEdit, commit }: Props) {
 
       {!files && (
         <section className="card stack">
-          <h2>Import z Air Bank</h2>
+          <h2>Import z Air Bank a Fakturoidu</h2>
           <p className="muted">
             V internetovém bankovnictví otevři Historii plateb, vyber účet a období a dej Exportovat. Stažený soubor CSV pak vyber tady, klidně víc najednou.
           </p>
+          <p className="muted">Faktury: ve Fakturoidu Faktury › Export › CSV. Soubor vyber klidně spolu s výpisy.</p>
           <button className="btn btn-primary" disabled={!canEdit} onClick={() => fileInput.current?.click()}>
             Vybrat soubory CSV
           </button>
@@ -251,12 +311,16 @@ export function ImportScreen({ data, canEdit, commit }: Props) {
         )
       })}
 
+      {invoiceFile && invoicePreview && (
+        <InvoicePreview data={data} file={invoiceFile} added={invoicePreview.added} updated={invoicePreview.updated} vatFrom={vatFrom} onVatFrom={setVatFrom} today={today} />
+      )}
+
       {files && (
         <section className="card stack">
           {error && <p className="warn">{error}</p>}
           {unassigned.length > 0 && <p className="hint">Nejdřív u každého souboru vyber účet.</p>}
-          <button className="btn btn-primary" disabled={busy || !canEdit || unassigned.length > 0 || freshCount === 0} onClick={() => void save()}>
-            {busy ? 'Ukládám…' : unassigned.length > 0 ? 'Uložit' : freshCount > 0 ? `Uložit ${plural(freshCount, NEW_PAYMENTS)}` : 'Nic nového k uložení'}
+          <button className="btn btn-primary" disabled={busy || !canEdit || unassigned.length > 0 || saveParts.length === 0} onClick={() => void save()}>
+            {busy ? 'Ukládám…' : unassigned.length > 0 ? 'Uložit' : saveParts.length > 0 ? `Uložit ${saveParts.join(' a ')}` : 'Nic nového k uložení'}
           </button>
           <button className="btn btn-ghost" disabled={busy} onClick={reset}>
             Zrušit
@@ -284,7 +348,38 @@ export function ImportScreen({ data, canEdit, commit }: Props) {
   )
 }
 
-/** Co už je naimportované – ať je vidět, za jaké období a účty data jsou. */
+/** Náhled exportu z Fakturoidu: kolik faktur je nových a změněných, při prvním importu začátek pro DPH. */
+function InvoicePreview(props: { data: CashflowData; file: InvoiceFile; added: number; updated: number; vatFrom: string; onVatFrom: (date: string) => void; today: Date }) {
+  const { data, file, added, updated, today } = props
+  const latest = [...file.invoices].sort((a, b) => b.issuedOn.localeCompare(a.issuedOn)).slice(0, 3)
+  const counts = [added > 0 && plural(added, NEW_INVOICES), updated > 0 && `${updated} ${pluralForm(updated, CHANGED_INVOICES)}`].filter(Boolean)
+  return (
+    <section className="card stack">
+      <h2>Faktury z Fakturoidu</h2>
+      <p className="hint">{file.fileName}</p>
+      <p>{counts.length > 0 ? counts.join(' · ') : `Nic nového, ${plural(file.invoices.length, INVOICES)} už v datech.`}</p>
+      {file.skipped > 0 && <p className="hint">Zálohové faktury se přeskočí ({file.skipped}), daňový doklad k nim vzniká až po zaplacení.</p>}
+      {!data.settings.vatReserveFrom && (
+        <Field label="DPH do rezervy přičíst z faktur s DUZP od" hint="DPH ze starších faktur beru jako zaplacené. Volí se jen při prvním importu.">
+          <input type="date" className="input" value={props.vatFrom} onChange={(e) => props.onVatFrom(e.target.value)} />
+        </Field>
+      )}
+      <div className="list">
+        {latest.map((i) => (
+          <Row
+            key={i.id}
+            title={`Faktura ${i.number}`}
+            sub={[i.client, formatDate(toDate(i.issuedOn), today), STATUS_LABEL[i.status]].filter(Boolean).join(' · ')}
+            value={formatMoney(i.total, i.currency)}
+            valueClass={i.status === 'stornovano' ? 'muted' : ''}
+          />
+        ))}
+        {file.invoices.length > 3 && <p className="hint">…a {plural(file.invoices.length - 3, ['další', 'další', 'dalších'])}</p>}
+      </div>
+    </section>
+  )
+}
+
 /**
  * Krok Hotovost na konci importu (SPEC.md, sekce 7): nepovinné „Kolik máš teď v peněžence?“,
  * jednou za měsíc. Rozdíl proti minule dorovná výdaj Hotovost (core/cash.ts).
@@ -354,6 +449,7 @@ function CashStep({ data, commit, today }: { data: CashflowData; commit: Commit;
   )
 }
 
+/** Co už je naimportované – ať je vidět, za jaké období a účty data jsou. */
 function ImportedSummary({ data, today }: { data: CashflowData; today: Date }) {
   const summary = importedSummary(data)
   if (summary.length === 0) return null

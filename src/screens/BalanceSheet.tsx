@@ -3,6 +3,8 @@ import { useState } from 'react'
 import { accounting, kiyosaki } from '../core/balance.ts'
 import { formatChange, formatCzk, formatCzkValue, formatIsoDate, formatMoney, formatRate } from '../core/format.ts'
 import { foreignCurrencies, rateOf, toCzk } from '../core/rates.ts'
+import { receivables } from '../core/receivables.ts'
+import { isoDate } from '../core/edit.ts'
 import type { Account, Asset, CashflowData, Liability, Reserve } from '../core/schema.ts'
 import { AccountForm, AssetForm, LiabilityForm, RateForm, ReserveForm } from './BalanceForms.tsx'
 import { ACCOUNT_KINDS, groupLabel, scopeLabel } from './forms.ts'
@@ -151,6 +153,12 @@ function KiyosakiView({ data, canEdit, edit, add }: ViewProps) {
             <dt className="muted">Peníze na účtech</dt>
             <dd>{formatCzkValue(worth.accounts)}</dd>
           </div>
+          {data.invoices.length > 0 && (
+            <div>
+              <dt className="muted">Pohledávky (nezaplacené faktury)</dt>
+              <dd>{formatCzkValue(worth.receivables)}</dd>
+            </div>
+          )}
           <div>
             <dt>Čisté jmění</dt>
             <dd className={worth.value < 0 ? 'minus' : ''}>{formatCzkValue(worth.value)}</dd>
@@ -171,6 +179,33 @@ function growthSub(a: Asset): string | undefined {
   }
   if (a.purchaseValue !== undefined) return `nákup ${formatMoney(a.purchaseValue, a.purchaseCurrency ?? 'CZK')}`
   return undefined
+}
+
+// „splatnost 24. 11.“ se nerozdělí na dva řádky.
+const NBSP = String.fromCharCode(0xa0)
+const dueText = (iso: string, today: Date) => `splatnost ${formatIsoDate(iso, today)}`.replaceAll(' ', NBSP)
+
+/** Pohledávky = nezaplacené vystavené faktury (SPEC.md, sekce 5.3). */
+function Receivables({ data, today }: { data: CashflowData; today: Date }) {
+  const r = receivables(data, isoDate(today))
+  const late = new Set(r.overdue.map((i) => i.id))
+  return (
+    <>
+      <h3 className="subhead">Pohledávky</h3>
+      <div className="list">
+        {r.invoices.map((i) => (
+          <Row
+            key={i.id}
+            title={`Faktura ${i.number}`}
+            sub={`${i.client ? `${i.client} · ` : ''}${dueText(i.dueOn, today)}${late.has(i.id) ? ' · po splatnosti' : ''}`}
+            value={formatMoney(i.total, i.currency)}
+            valueClass={late.has(i.id) ? 'warn' : ''}
+          />
+        ))}
+        {r.invoices.length === 0 && <p className="hint">Všechny faktury jsou zaplacené.</p>}
+      </div>
+    </>
+  )
 }
 
 const kindLabel = (kind: Account['kind']) => ACCOUNT_KINDS.find((o) => o.id === kind)?.label.toLowerCase() ?? kind
@@ -228,6 +263,7 @@ function AccountingView({ data, canEdit, edit, add }: ViewProps) {
             <p className="hint">Ručně zadaný kurz, automatické kurzy ČNB přijdou později.</p>
           </>
         )}
+        {data.invoices.length > 0 && <Receivables data={data} today={today} />}
         <h3 className="subhead">Aktiva</h3>
         <div className="list">
           {a.assets.map((asset) => (

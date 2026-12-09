@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import type { AccountInfo } from '@azure/msal-browser'
 import { initAuth, login, logout } from './auth/auth.ts'
 import type { View } from './core/calc.ts'
+import { syncInvoices } from './core/invoices.ts'
 import type { CashflowData } from './core/schema.ts'
 import { ConflictError } from './data/onedrive.ts'
 import { useCashflowData } from './data/useCashflowData.ts'
@@ -36,7 +37,9 @@ export default function App() {
   }, [])
 
   const commit = useCallback(
-    async (next: CashflowData) => {
+    async (changed: CashflowData) => {
+      // Před uložením spárovat platby s fakturami a dorovnat rezervu DPH (core/invoices.ts).
+      const next = syncInvoices(changed)
       try {
         await save(next)
       } catch (error) {

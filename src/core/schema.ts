@@ -22,6 +22,8 @@ const settings = z.looseObject({
   envelopes: z.array(envelope).default([]),
   // Ručně zadané kurzy (Kč za 1 EUR/USD) a kdy byly zadané. Automatické kurzy ČNB přijdou ve F3.
   rates: z.record(z.string(), z.looseObject({ rate: z.number(), date: z.string() })).optional(),
+  // Od kterého DUZP se DPH z faktur přičítá do rezervy „DPH k odvodu“ (volí se při prvním importu faktur).
+  vatReserveFrom: z.string().optional(),
 })
 
 const account = z.looseObject({
@@ -120,6 +122,8 @@ const transaction = z.looseObject({
   type: z.enum(['vydaj', 'prijem', 'prevod']),
   source: z.enum(['airbank-csv', 'rucne', 'hotovost-dorovnani']),
   importFile: z.string().optional(),
+  variableSymbol: z.string().optional(),
+  vatReserved: z.number().optional(), // platba DPH: kolik už snížila rezervu DPH (core/invoices.ts)
 })
 
 // Vystavená faktura (SPEC.md, sekce 6 – Vystavené faktury z Fakturoidu). Aplikace faktury nevystavuje, jen eviduje.
@@ -139,6 +143,8 @@ const invoice = z.looseObject({
   paidOn: z.string().nullable().optional(),
   paymentTransactionId: z.string().nullable().optional(),
   source: z.enum(['fakturoid-csv', 'rucne']),
+  exchangeRate: z.number().optional(), // kurz z faktury v cizí měně (Kč za 1 jednotku)
+  vatReserved: z.number().optional(), // kolik DPH z faktury už je v rezervě (core/invoices.ts)
 })
 
 const snapshot = z.looseObject({

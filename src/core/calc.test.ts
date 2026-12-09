@@ -133,6 +133,14 @@ describe('netWorth', () => {
   it('firma: firemní účty − rezervy na DPH a daně', () => {
     expect(netWorth(data, 'firma').value).toBe(80000 - 70000)
   })
+
+  it('nezaplacené faktury jsou pohledávky ve Firmě a Vše, v Osobní ne', () => {
+    const invoice = { id: 'f', number: '1', client: 'Fiktivní', issuedOn: '2026-11-30', taxableDate: '2026-11-30', dueOn: '2026-12-14', subtotal: 10000, vat: 2100, total: 12100, currency: 'CZK', source: 'rucne' as const }
+    const withInvoices = { ...data, invoices: [{ ...invoice, status: 'ceka' as const }, { ...invoice, id: 'g', number: '2', status: 'zaplaceno' as const }] }
+    expect(netWorth(withInvoices, 'firma')).toMatchObject({ receivables: 12100, value: 80000 + 12100 - 70000 })
+    expect(netWorth(withInvoices, 'vse').receivables).toBe(12100)
+    expect(netWorth(withInvoices, 'osobni')).toMatchObject({ receivables: 0, value: 550000 + 150000 - 1000000 })
+  })
 })
 
 describe('remainingThisMonth', () => {

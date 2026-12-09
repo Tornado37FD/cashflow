@@ -9,7 +9,7 @@ import {
   readAirBankCsv,
   sameAccountNumber,
 } from './airbank.ts'
-import { AIRBANK_HEADER, SAMPLE_CSV, SAMPLE_FILE } from './airbank.fixtures.ts'
+import { AIRBANK_HEADER, airbankLine, SAMPLE_CSV, SAMPLE_FILE } from './airbank.fixtures.ts'
 
 
 describe('parseCsv', () => {
@@ -117,5 +117,17 @@ describe('readAirBankCsv', () => {
   it('soubor jen s hlavičkou = žádné platby', () => {
     const result = readAirBankCsv(SAMPLE_FILE, AIRBANK_HEADER)
     expect(result).toEqual({ ok: true, parts: [{ fileName: SAMPLE_FILE, accountNumber: '1234567895/3030', currency: 'CZK', rows: [], pending: 0 }] })
+  })
+})
+
+describe('variabilní symbol', () => {
+  it('načte se kvůli párování s fakturami', () => {
+    const csv = [
+      AIRBANK_HEADER,
+      airbankLine({ 'Datum provedení': '12/12/2026', 'Měna účtu': 'CZK', 'Částka v měně účtu': '12100,00', 'Název protistrany': 'Fiktivní odběratel s.r.o.', 'Variabilní symbol': '2026101', 'Zaúčtováno': 'Ano' }),
+    ].join(String.fromCharCode(10))
+    const result = readAirBankCsv(SAMPLE_FILE, csv)
+    if (!result.ok) throw new Error(result.error)
+    expect(result.parts[0].rows[0]).toMatchObject({ amount: 12100, variableSymbol: '2026101' })
   })
 })

@@ -1,0 +1,181 @@
+// Vystavené faktury (SPEC.md, sekce 6 – Vystavené faktury z Fakturoidu): import z exportu,
+// párování s příchozími platbami a DPH do rezervy „DPH k odvodu“ podle DUZP. Čisté funkce bez UI.
+//
+// syncInvoices se volá při každém uložení dat (App.tsx). Je idempotentní: u faktury i u platby
+// DPH si pamatuje, kolik už rezervu změnila (vatReserved), a dorovná jen rozdíl. Tak sedí i
+// opakovaný import, storno faktury nebo vrácení platby do fronty k roztřídění.
+import { findCategory, shiftMonth } from './calc.ts'
+import { newId } from './edit.ts'
+import { rateOf } from './rates.ts'
+import { invoiceCzk } from './receivables.ts'
+import type { CashflowData, Invoice, Reserve, Transaction } from './schema.ts'
+import { categorize, normalize } from './sorting.ts'
+
+const round2 = (n: number) => Math.round(n * 100) / 100
+
+export type InvoiceImport = { data: CashflowData; added: number; updated: number }
+
+/**
+ * Uloží faktury z exportu: nové přidá, známé (podle čísla faktury) aktualizuje. Zaplacenou
+ * fakturu, kterou aplikace spárovala s platbou, export bez úhrady nevrátí na „čeká“.
+ * `vatFrom` = od kterého DUZP přičítat DPH do rezervy; uloží se jen poprvé.
+ */
+export function importInvoices(data: CashflowData, incoming: Invoice[], vatFrom?: string): InvoiceImport {
+  const invoices = [...data.invoices]
+  let added = 0
+  let updated = 0
+  for (const invoice of incoming) {
+    const i = invoices.findIndex((x) => x.number === invoice.number)
+    if (i < 0) {
+      invoices.push(invoice)
+      added++
+      continue
+    }
+    const existing = invoices[i]
+    const merged: Invoice = { ...existing, ...invoice, id: existing.id }
+    if (invoice.status === 'ceka' && existing.status === 'zaplaceno') {
+      merged.status = 'zaplaceno'
+      if (existing.paidOn) merged.paidOn = existing.paidOn
+    }
+    if (JSON.stringify(merged) !== JSON.stringify(existing)) {
+      invoices[i] = merged
+      updated++
+    }
+  }
+  const settings = data.settings.vatReserveFrom || !vatFrom ? data.settings : { ...data.settings, vatReserveFrom: vatFrom }
+  return { data: { ...data, settings, invoices }, added, updated }
+}
+
+/** Výchozí začátek pro DPH: první den minulého měsíce (DPH za něj se platí až teď do 25.). */
+export function defaultVatFrom(today: string): string {
+  return `${shiftMonth(today.slice(0, 7), -1)}-01`
+}
+
+// Právní forma a krátká slova se při porovnání jmen ignorují („Firma s.r.o.“ = „FIRMA SRO“).
+const LEGAL = new Set(['sro', 'spol', 'gmbh', 'ltd', 'inc'])
+const nameKey = (s: string) =>
+  normalize(s)
+    .split(/[^a-z0-9]+/)
+    .filter((w) => w.length >= 3 && !LEGAL.has(w))
+    .join('')
+
+/** Odběratel z faktury a protistrana z výpisu jsou nejspíš stejní. */
+function sameParty(client: string, counterparty: string | undefined): boolean {
+  const a = nameKey(client)
+  const b = nameKey(counterparty ?? '')
+  return a.length >= 3 && b.length >= 3 && (a.includes(b) || b.includes(a))
+}
+
+const symbol = (s: string | undefined) => (s ?? '').replace(/[^0-9]/g, '').replace(/^0+/, '')
+const days = (a: string, b: string) => Math.abs(Date.parse(a) - Date.parse(b)) / 86_400_000
+
+/**
+ * Spáruje faktury s příchozími platbami na podnikatelský účet: podle variabilního symbolu,
+ * jinak podle částky a protistrany (u čekající faktury platba od data vystavení, u faktury
+ * zaplacené ve Fakturoidu platba ±3 dny od data úhrady). Spárovaná faktura je zaplacená
+ * a platba dostane kategorii Faktura.
+ */
+export function pairPayments(data: CashflowData): CashflowData {
+  const claimed = new Set(data.invoices.map((i) => i.paymentTransactionId).filter(Boolean))
+  const firmAccounts = new Set(data.accounts.filter((a) => a.scope === 'firma').map((a) => a.id))
+  const income = (t: Transaction) => !t.category || findCategory(data.categories, t.category)?.kind === 'prijem'
+  const payments = data.transactions
+    .filter((t) => t.source === 'airbank-csv' && t.amount > 0 && firmAccounts.has(t.accountId) && !claimed.has(t.id) && income(t))
+    .sort((a, b) => a.date.localeCompare(b.date))
+  // Napřed faktury zaplacené ve Fakturoidu (datum úhrady je známé), pak čekající od nejstarší.
+  const open = data.invoices
+    .filter((i) => !i.paymentTransactionId && i.status !== 'stornovano')
+    .sort((a, b) => Number(a.status !== 'zaplaceno') - Number(b.status !== 'zaplaceno') || a.issuedOn.localeCompare(b.issuedOn))
+
+  const used = new Map<string, Transaction>() // id platby → platba
+  const links = new Map<string, Transaction>() // id faktury → platba
+  for (const invoice of open) {
+    const free = payments.filter((t) => !used.has(t.id))
+    const vs = symbol(invoice.variableSymbol)
+    const match =
+      (vs ? free.find((t) => symbol(t.variableSymbol) === vs) : undefined) ??
+      free.find(
+        (t) =>
+          t.currency === invoice.currency &&
+          Math.abs(t.amount - invoice.total) < 0.01 &&
+          sameParty(invoice.client, t.counterparty) &&
+          (invoice.status === 'zaplaceno' && invoice.paidOn ? days(t.date, invoice.paidOn) <= 3 : t.date >= invoice.issuedOn),
+      )
+    if (!match) continue
+    used.set(match.id, match)
+    links.set(invoice.id, match)
+  }
+  if (links.size === 0) return data
+
+  const category = findCategory(data.categories, 'faktura')
+  return {
+    ...data,
+    invoices: data.invoices.map((i) => {
+      const t = links.get(i.id)
+      return t ? { ...i, status: 'zaplaceno' as const, paidOn: i.paidOn ?? t.date, paymentTransactionId: t.id } : i
+    }),
+    transactions: data.transactions.map((t) => (used.has(t.id) && category && t.category !== category.id ? categorize(t, category) : t)),
+  }
+}
+
+/** Firemní rezerva na DPH (název obsahuje „DPH“). */
+export function vatReserveOf(data: CashflowData): Reserve | undefined {
+  return data.reserves.find((r) => r.scope === 'firma' && normalize(r.name).includes('dph'))
+}
+
+/**
+ * Rezerva „DPH k odvodu“: + DPH z faktur s DUZP od settings.vatReserveFrom (bez stornovaných),
+ * − platby DPH finančnímu úřadu z výpisu od následujícího měsíce (DPH za měsíc se platí až v dalším).
+ * Když rezerva chybí, založí se.
+ */
+export function syncVatReserve(data: CashflowData, makeId: (prefix: string) => string = newId): CashflowData {
+  const from = data.settings.vatReserveFrom
+  if (!from) return data
+  const paymentsFrom = `${shiftMonth(from.slice(0, 7), 1)}-01`
+  const vatCategory = findCategory(data.categories, 'dph')?.id ?? 'dph'
+  let delta = 0
+  let changed = false
+
+  const invoices = data.invoices.map((i) => {
+    const target = i.status !== 'stornovano' && i.taxableDate >= from ? round2(invoiceCzk(data, i, i.vat)) : 0
+    if (target === (i.vatReserved ?? 0)) return i
+    delta += target - (i.vatReserved ?? 0)
+    changed = true
+    return { ...i, vatReserved: target }
+  })
+  const transactions = data.transactions.map((t) => {
+    const paid = t.source === 'airbank-csv' && t.category === vatCategory && t.amount < 0 && t.date >= paymentsFrom
+    const target = paid ? round2(t.amount * (rateOf(data, t.currency) ?? 0)) : 0
+    if (target === (t.vatReserved ?? 0)) return t
+    delta += target - (t.vatReserved ?? 0)
+    changed = true
+    return { ...t, vatReserved: target }
+  })
+  if (!changed) return data
+
+  delta = round2(delta)
+  const reserve = vatReserveOf(data)
+  const reserves =
+    delta === 0
+      ? data.reserves
+      : reserve
+        ? data.reserves.map((r) => (r.id === reserve.id ? { ...r, amount: round2(r.amount + delta) } : r))
+        : [...data.reserves, { id: makeId('rezerva'), name: 'DPH k odvodu', scope: 'firma' as const, amount: delta }]
+  return { ...data, invoices, transactions, reserves }
+}
+
+/** Spárovat platby s fakturami a dorovnat rezervu DPH. Volá se před každým uložením. */
+export function syncInvoices(data: CashflowData): CashflowData {
+  return syncVatReserve(pairPayments(data))
+}
+
+export type InvoiceEffects = { paid: Invoice[]; vatChange: number }
+
+/** Co se změnilo mezi dvěma stavy: nově spárované faktury a změna rezervy DPH. */
+export function invoiceEffects(before: CashflowData, after: CashflowData): InvoiceEffects {
+  const linked = new Set(before.invoices.filter((i) => i.paymentTransactionId).map((i) => i.id))
+  return {
+    paid: after.invoices.filter((i) => i.paymentTransactionId && !linked.has(i.id)),
+    vatChange: round2((vatReserveOf(after)?.amount ?? 0) - (vatReserveOf(before)?.amount ?? 0)),
+  }
+}

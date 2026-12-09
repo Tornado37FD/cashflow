@@ -1,8 +1,9 @@
 import { useState } from 'react'
 import { findCategory, overview, type Basis, type View } from '../core/calc.ts'
 import { isoDate, manualEntries, removeItem } from '../core/edit.ts'
-import { formatCzk, formatCzkValue, formatDate, formatIsoDate, formatMonth, formatMonths, formatPercent, plural, pluralForm } from '../core/format.ts'
+import { formatCzk, formatCzkValue, formatDate, formatIsoDate, formatMoney, formatMonth, formatMonths, formatPercent, plural, pluralForm } from '../core/format.ts'
 import { importStatus } from '../core/importer.ts'
+import { receivables } from '../core/receivables.ts'
 import type { CashflowData } from '../core/schema.ts'
 import { Calculator } from './Calculator.tsx'
 import { QuickEntryForm, type QuickPrefill } from './QuickEntryForm.tsx'
@@ -81,6 +82,8 @@ export function Overview({ data, view, onViewChange, canEdit, commit, onOpenImpo
           <p className="hint num">Volné peníze {formatCzkValue(freeMoney.value)}</p>
         </section>
       </div>
+
+      {view !== 'osobni' && <WaitingCard data={data} today={today} />}
 
       <ImportCard data={data} today={today} onOpenImport={onOpenImport} />
 
@@ -171,6 +174,48 @@ function CashflowNote({ basis, today }: { basis: Basis; today: Date }) {
       )}
       {basis.foreign > 0 && <p className="hint">Bez plateb v cizí měně, chybí kurz. Zadáš ho v Rozvaze › Účetně.</p>}
     </>
+  )
+}
+
+const INVOICES: [string, string, string] = ['faktura', 'faktury', 'faktur']
+// „splatnost 24. 11.“ se nerozdělí na dva řádky.
+const NBSP = String.fromCharCode(0xa0)
+const dueText = (iso: string, today: Date) => `splatnost ${formatIsoDate(iso, today)}`.replaceAll(' ', NBSP)
+
+/** Čeká na zaplacení (SPEC.md, sekce 5.1): nezaplacené vystavené faktury, po splatnosti oranžově. */
+function WaitingCard({ data, today }: { data: CashflowData; today: Date }) {
+  if (data.invoices.length === 0) return null
+  const r = receivables(data, isoDate(today))
+  const late = new Set(r.overdue.map((i) => i.id))
+  return (
+    <section className="card stack">
+      <p className="label">Čeká na zaplacení</p>
+      {r.invoices.length === 0 ? (
+        <p className="muted">Všechny faktury jsou zaplacené.</p>
+      ) : (
+        <>
+          <p className="mid num">{formatCzkValue(r.total)}</p>
+          <div className="list">
+            {r.invoices.slice(0, 5).map((i) => (
+              <Row
+                key={i.id}
+                title={`Faktura ${i.number}`}
+                sub={`${i.client ? `${i.client} · ` : ''}${dueText(i.dueOn, today)}`}
+                value={formatMoney(i.total, i.currency)}
+                valueClass={late.has(i.id) ? 'warn' : ''}
+                valueSub={late.has(i.id) ? <span className="warn">po splatnosti</span> : undefined}
+              />
+            ))}
+          </div>
+          {r.overdue.length > 0 && (
+            <p className="warn">
+              Po splatnosti {plural(r.overdue.length, INVOICES)} za {formatCzkValue(r.overdueTotal)}.
+            </p>
+          )}
+          <p className="hint">Do volných peněz se počítá, až peníze přijdou. Do čistého jmění už teď.</p>
+        </>
+      )}
+    </section>
   )
 }
 

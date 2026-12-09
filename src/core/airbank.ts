@@ -14,6 +14,7 @@ export type BankRow = {
   message?: string
   paymentType?: string // „Platba kartou“, „Trvalý příkaz“, „Výběr z bankomatu“…
   reference?: string // referenční číslo banky, kvůli deduplikaci
+  variableSymbol?: string // kvůli párování s vystavenými fakturami
   accountNumber?: string // vlastní účet, jen když ho soubor obsahuje (soubor s víc účty)
 }
 
@@ -157,6 +158,7 @@ const COLUMNS = {
   merchant: ['obchodni misto'],
   orderName: ['pojmenovani prikazu'],
   reference: ['referencni cislo'],
+  variableSymbol: ['variabilni symbol'],
   posted: ['zauctovano'],
   accountNumber: ['cislo uctu'],
 } as const
@@ -243,6 +245,7 @@ export function readAirBankCsv(fileName: string, text: string): BankFileResult {
     if (message) row.message = message
     if (get('paymentType')) row.paymentType = get('paymentType')
     if (get('reference')) row.reference = get('reference')
+    if (get('variableSymbol')) row.variableSymbol = get('variableSymbol')
     if (accountNumber) row.accountNumber = accountNumber
     part.rows.push(row)
   }

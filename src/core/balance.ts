@@ -83,7 +83,7 @@ export function kiyosaki(data: CashflowData): Kiyosaki {
 export type Accounting = {
   accounts: Account[] // všechny účty, i v cizí měně
   assets: Asset[]
-  property: number // majetek = účty v Kč + aktiva
+  property: number // majetek = účty + pohledávky + aktiva
   liabilities: Liability[]
   reserves: Reserve[]
   netWorth: NetWorth
@@ -95,7 +95,7 @@ export function accounting(data: CashflowData): Accounting {
   return {
     accounts: data.accounts,
     assets: data.assets,
-    property: worth.accounts + worth.assets,
+    property: worth.accounts + worth.receivables + worth.assets,
     liabilities: data.liabilities,
     reserves: data.reserves,
     netWorth: worth,
