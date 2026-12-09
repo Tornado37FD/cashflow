@@ -24,6 +24,8 @@ const settings = z.looseObject({
   rates: z.record(z.string(), z.looseObject({ rate: z.number(), date: z.string(), source: z.enum(['rucne', 'ecb']).optional() })).optional(),
   // Od kterého DUZP se DPH z faktur přičítá do rezervy „DPH k odvodu“ (volí se při prvním importu faktur).
   vatReserveFrom: z.string().optional(),
+  // Kdy se naposledy potvrdily počty kusů podle výpisu (core/investments.ts).
+  quantitiesCheckedAt: z.string().optional(),
 })
 
 const account = z.looseObject({

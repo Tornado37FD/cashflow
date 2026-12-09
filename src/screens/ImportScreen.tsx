@@ -16,6 +16,7 @@ import { autoSort, unsortedGroups } from '../core/sorting.ts'
 import type { Account, CashflowData, Expense, Invoice } from '../core/schema.ts'
 import { AccountForm } from './BalanceForms.tsx'
 import { ErrorList } from './ErrorList.tsx'
+import { InvestStep } from './Investments.tsx'
 import { SortQueue } from './SortQueue.tsx'
 import { DateInput, Field, Row, type Commit } from './ui.tsx'
 import { signClass } from './views.ts'
@@ -33,6 +34,7 @@ type Done = {
   invoices: { added: number; updated: number } | null
   expenses: { added: number; updated: number } | null
   effects: InvoiceEffects
+  newIds: string[] // nové platby (kvůli kroku Co jsi koupil?)
 }
 
 const PAYMENTS: [string, string, string] = ['platba', 'platby', 'plateb']
@@ -148,6 +150,7 @@ export function ImportScreen({ data, canEdit, commit }: Props) {
       // Spárování a rezerva DPH se dělají i při ukládání, tady kvůli zprávě, co se změnilo.
       const synced = syncInvoices(next)
       await commit(synced)
+      const oldIds = new Set(data.transactions.map((t) => t.id))
       setDone({
         payments: payments !== null,
         added: payments?.added ?? 0,
@@ -156,6 +159,7 @@ export function ImportScreen({ data, canEdit, commit }: Props) {
         invoices: invoices && { added: invoices.added, updated: invoices.updated },
         expenses: expenses && { added: expenses.added, updated: expenses.updated },
         effects: invoiceEffects(data, synced),
+        newIds: synced.transactions.filter((t) => !oldIds.has(t.id)).map((t) => t.id),
       })
       setFiles(null)
       setInvoiceFile(null)
@@ -233,6 +237,7 @@ export function ImportScreen({ data, canEdit, commit }: Props) {
         </section>
       )}
 
+      {done?.payments && canEdit && <InvestStep data={data} commit={commit} ids={done.newIds} />}
       {done?.payments && canEdit && <CashStep data={data} commit={commit} today={today} />}
 
       {!files && unsorted > 0 && (

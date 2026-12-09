@@ -10,6 +10,7 @@ import { stockKey } from '../data/market.ts'
 import { isoDate } from '../core/edit.ts'
 import type { Account, Asset, CashflowData, Liability, Reserve } from '../core/schema.ts'
 import { AccountForm, AssetForm, LiabilityForm, RateForm, ReserveForm, StockKeyForm } from './BalanceForms.tsx'
+import { QuantityCheck } from './Investments.tsx'
 import { MonthChart } from './MonthChart.tsx'
 import { ACCOUNT_KINDS, groupLabel, scopeLabel } from './forms.ts'
 import { AddButton, Row, Segmented, type Commit } from './ui.tsx'
@@ -39,6 +40,7 @@ export function BalanceSheet({ data, canEdit, commit, onRefreshMarket }: Props) 
 
   return (
     <>
+      {canEdit && <QuantityCheck data={data} commit={commit} />}
       <Segmented
         label="Pohled na rozvahu"
         options={[
