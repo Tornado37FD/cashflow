@@ -12,6 +12,7 @@ const envelope = z.looseObject({
   percent: z.number(),
   reserveId: z.string(),
   note: z.string().optional(),
+  categoryId: z.string().optional(), // platby v téhle kategorii rezervu snižují (core/envelopes.ts)
 })
 
 const settings = z.looseObject({
@@ -26,6 +27,8 @@ const settings = z.looseObject({
   vatReserveFrom: z.string().optional(),
   // Kdy se naposledy potvrdily počty kusů podle výpisu (core/investments.ts).
   quantitiesCheckedAt: z.string().optional(),
+  // Od kdy se zaplacené faktury dělí do obálek (1. den měsíce, kdy vznikla první obálka).
+  envelopesFrom: z.string().optional(),
 })
 
 const account = z.looseObject({
@@ -126,6 +129,7 @@ const transaction = z.looseObject({
   importFile: z.string().optional(),
   variableSymbol: z.string().optional(),
   vatReserved: z.number().optional(), // jen ze starší verze: kolik platba DPH snížila rezervu (core/invoices.ts ho smaže)
+  reserveDeducted: z.looseObject({ reserveId: z.string(), amount: z.number() }).optional(), // o kolik platba snížila rezervu (core/envelopes.ts)
 })
 
 // Vystavená faktura (SPEC.md, sekce 6 – Vystavené faktury z Fakturoidu). Aplikace faktury nevystavuje, jen eviduje.
@@ -147,6 +151,7 @@ const invoice = z.looseObject({
   source: z.enum(['fakturoid-csv', 'rucne']),
   exchangeRate: z.number().optional(), // kurz z faktury v cizí měně (Kč za 1 jednotku)
   vatReserved: z.number().optional(), // kolik DPH z faktury už je v rezervě (core/invoices.ts)
+  envelopesAdded: z.record(z.string(), z.number()).optional(), // kolik z platby šlo do obálek (core/envelopes.ts)
 })
 
 // Přijatý doklad (náklad) z Fakturoidu. Jen kvůli odpočtu DPH v rezervě (core/invoices.ts),
@@ -202,6 +207,7 @@ export type Account = z.infer<typeof account>
 export type Asset = z.infer<typeof asset>
 export type Liability = z.infer<typeof liability>
 export type Reserve = z.infer<typeof reserve>
+export type Envelope = z.infer<typeof envelope>
 export type Recurring = z.infer<typeof recurring>
 export type Category = z.infer<typeof category>
 export type Rule = z.infer<typeof rule>

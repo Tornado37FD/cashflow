@@ -7,6 +7,7 @@
 // import, storno faktury nebo vrácení platby DPH do fronty k roztřídění.
 import { findCategory, shiftMonth } from './calc.ts'
 import { newId } from './edit.ts'
+import { syncEnvelopes } from './envelopes.ts'
 import { invoiceCzk } from './receivables.ts'
 import type { CashflowData, Expense, Invoice, Reserve, Transaction } from './schema.ts'
 import { categorize, normalize } from './sorting.ts'
@@ -215,18 +216,25 @@ export function syncVatReserve(data: CashflowData, makeId: (prefix: string) => s
   return { ...data, invoices, expenses, transactions, reserves }
 }
 
-/** Spárovat platby s fakturami a dorovnat rezervu DPH. Volá se před každým uložením. */
+/** Spárovat platby s fakturami, dorovnat rezervu DPH a obálky (core/envelopes.ts). Volá se před každým uložením. */
 export function syncInvoices(data: CashflowData): CashflowData {
-  return syncVatReserve(pairPayments(data))
+  const synced = syncVatReserve(pairPayments(data))
+  return syncEnvelopes(synced, vatReserveOf(synced)?.id)
 }
 
-export type InvoiceEffects = { paid: Invoice[]; vatChange: number }
+export type InvoiceEffects = { paid: Invoice[]; vatChange: number; reserves: { name: string; change: number }[] }
 
-/** Co se změnilo mezi dvěma stavy: nově spárované faktury a změna rezervy DPH. */
+/** Co se změnilo mezi dvěma stavy: nově spárované faktury, změna rezervy DPH a ostatních rezerv (obálky). */
 export function invoiceEffects(before: CashflowData, after: CashflowData): InvoiceEffects {
   const linked = new Set(before.invoices.filter((i) => i.paymentTransactionId).map((i) => i.id))
+  const vatId = vatReserveOf(after)?.id
+  const reserves = after.reserves
+    .filter((r) => r.id !== vatId)
+    .map((r) => ({ name: r.name, change: round2(r.amount - (before.reserves.find((b) => b.id === r.id)?.amount ?? 0)) }))
+    .filter((r) => r.change !== 0)
   return {
     paid: after.invoices.filter((i) => i.paymentTransactionId && !linked.has(i.id)),
     vatChange: round2((vatReserveOf(after)?.amount ?? 0) - (vatReserveOf(before)?.amount ?? 0)),
+    reserves,
   }
 }

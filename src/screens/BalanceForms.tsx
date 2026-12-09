@@ -1,8 +1,10 @@
 // Formuláře Rozvahy: účet, aktivum, závazek, rezerva.
 import { useState } from 'react'
 import { assetMonthly, isoDate, newId, removeItem, upsertItem } from '../core/edit.ts'
+import { envelopeOf, setEnvelope } from '../core/envelopes.ts'
 import { amountToInput, formatCzkValue, formatIsoDate } from '../core/format.ts'
 import { METALS } from '../core/market.ts'
+import { vatReserveOf } from '../core/invoices.ts'
 import { setRate } from '../core/rates.ts'
 import { setStockKey, stockKey } from '../data/market.ts'
 import type { Account, Asset, CashflowData, Liability, Reserve } from '../core/schema.ts'
@@ -323,13 +325,22 @@ export function LiabilityForm({ data, commit, onClose, item }: Base & { item?: L
 }
 
 export function ReserveForm({ data, commit, onClose, item }: Base & { item?: Reserve }) {
+  const envelope = item ? envelopeOf(data, item.id) : undefined
   const [name, setName] = useState(item?.name ?? '')
   const [scope, setScope] = useState(item?.scope ?? 'firma')
   const [amount, setAmount] = useState(amountToInput(item?.amount))
+  // Obálka z příjmu (core/envelopes.ts): procento ze zaplacených faktur a kategorie plateb, které rezervu snižují.
+  const [percent, setPercent] = useState(amountToInput(envelope?.percent))
+  const [categoryId, setCategoryId] = useState(envelope?.categoryId ?? '')
+  const isVat = item ? vatReserveOf(data)?.id === item.id : name.toUpperCase().includes('DPH')
+  const payCategories = data.categories.filter((c) => c.kind === 'rezerva' && c.scope === 'firma' && c.id !== 'dph')
 
   const submit = async () => {
     const reserve: Reserve = { ...item, id: item?.id ?? newId('rezerva'), name: requireName(name), scope, amount: requireAmount(amount, 'Částka') }
-    await commit(upsertItem(data, 'reserves', reserve))
+    const share = scope === 'firma' ? (optionalAmount(percent, 'Procento') ?? 0) : 0
+    if (share < 0 || share > 100) throw new Error('Procento: zadej číslo od 0 do 100.')
+    const category = scope === 'firma' && !isVat ? categoryId || undefined : undefined
+    await commit(setEnvelope(upsertItem(data, 'reserves', reserve), reserve.id, share, category, isoDate(new Date())))
   }
 
   return (
@@ -337,7 +348,7 @@ export function ReserveForm({ data, commit, onClose, item }: Base & { item?: Res
       title={item ? 'Upravit rezervu' : 'Nová rezerva'}
       onClose={onClose}
       onSubmit={submit}
-      onDelete={item ? () => commit(removeItem(data, 'reserves', item.id)) : undefined}
+      onDelete={item ? () => commit(setEnvelope(removeItem(data, 'reserves', item.id), item.id, 0, undefined, isoDate(new Date()))) : undefined}
     >
       <Field label="Název">
         <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="DPH, daně, finanční rezerva…" />
@@ -348,6 +359,30 @@ export function ReserveForm({ data, commit, onClose, item }: Base & { item?: Res
       <Field label="Částka (Kč)">
         <input className="input num" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0" />
       </Field>
+      {scope === 'firma' && (
+        <Field
+          label="Odkládat z přijatých faktur (%)"
+          hint={
+            isVat
+              ? 'Rezervu DPH plní faktury podle DUZP. Procento tu jen sníží volné cashflow o DPH z příjmů.'
+              : 'Ze základu bez DPH každé zaplacené faktury se tolik procent přičte do rezervy. O tolik je menší i volné cashflow.'
+          }
+        >
+          <input className="input num" inputMode="decimal" value={percent} onChange={(e) => setPercent(e.target.value)} placeholder="0" />
+        </Field>
+      )}
+      {scope === 'firma' && !isVat && payCategories.length > 0 && (
+        <Field label="Rezervu snižují platby v kategorii">
+          <select className="input" value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>
+            <option value="">Žádné</option>
+            {payCategories.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+        </Field>
+      )}
       <p className="hint">
         Rezervy jsou peníze na účtech, které nejsou volné. Firemní (DPH, daně) se odečítají i od čistého jmění, osobní jen od
         volných peněz.

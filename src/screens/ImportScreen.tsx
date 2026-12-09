@@ -232,6 +232,11 @@ export function ImportScreen({ data, canEdit, commit }: Props) {
             </p>
           )}
           {done.effects.vatChange !== 0 && <p>Rezerva DPH k odvodu: {formatCzk(done.effects.vatChange)}.</p>}
+          {done.effects.reserves.map((r) => (
+            <p key={r.name}>
+              {r.name}: {formatCzk(r.change)}.
+            </p>
+          ))}
           {done.payments && <p className="hint">Přehled počítá ze skutečných plateb za poslední celý měsíc.</p>}
           {suggestions > 0 && <p className="hint">Opakované platby k přidání do pravidelných: {suggestions}. Najdeš je v záložce Subskripce.</p>}
         </section>

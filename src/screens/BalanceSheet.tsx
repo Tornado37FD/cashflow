@@ -1,9 +1,11 @@
 // Rozvaha (SPEC.md, sekce 5.3): podle Kiyosakiho / účetně, s ručním přidáváním a úpravami.
 import { useState } from 'react'
 import { accounting, kiyosaki } from '../core/balance.ts'
-import { formatChange, formatCzk, formatCzkValue, formatIsoDate, formatMoney, formatMonth, formatRate, plural } from '../core/format.ts'
+import { formatChange, formatCzk, formatCzkValue, formatIsoDate, formatMoney, formatMonth, formatPercent, formatRate, plural } from '../core/format.ts'
 import { rateOf, toCzk } from '../core/rates.ts'
 import { receivables } from '../core/receivables.ts'
+import { toFraction } from '../core/calc.ts'
+import { envelopeOf } from '../core/envelopes.ts'
 import { netWorthHistory } from '../core/history.ts'
 import { neededCurrencies, priceKey } from '../core/market.ts'
 import { stockKey } from '../data/market.ts'
@@ -365,7 +367,13 @@ function AccountingView({ data, canEdit, edit, add, onRefreshMarket }: ViewProps
         <CardHead title="Rezervy" value={formatCzkValue(a.reserves.reduce((s, r) => s + r.amount, 0))} />
         <div className="list">
           {a.reserves.map((r) => (
-            <Row key={r.id} title={r.name} sub={scopeLabel(r.scope)} value={formatCzkValue(r.amount)} onClick={edit({ type: 'reserve', item: r })} />
+            <Row
+              key={r.id}
+              title={r.name}
+              sub={[scopeLabel(r.scope), envelopeOf(data, r.id) && `${formatPercent(toFraction(envelopeOf(data, r.id)!.percent))} z faktur`].filter(Boolean).join(' · ')}
+              value={formatCzkValue(r.amount)}
+              onClick={edit({ type: 'reserve', item: r })}
+            />
           ))}
           {a.reserves.length === 0 && <p className="hint">Zatím žádná rezerva.</p>}
         </div>

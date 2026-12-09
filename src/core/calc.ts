@@ -43,7 +43,8 @@ export function recurringKind(data: CashflowData, r: Recurring): Category['kind'
   return findCategory(data.categories, r.category)?.kind ?? 'vydaj'
 }
 
-const toFraction = (percent: number) => (percent >= 1 ? percent / 100 : percent)
+/** Procento obálky jako podíl: 15 i 0,15 → 0,15. */
+export const toFraction = (percent: number) => (percent >= 1 ? percent / 100 : percent)
 
 /** Součet obálek z firemního příjmu jako podíl (0,21 + 0,15 + 0,10 → 0,46). */
 export function envelopeShare(data: CashflowData): number {
