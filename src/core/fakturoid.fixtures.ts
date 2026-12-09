@@ -84,3 +84,43 @@ export const SAMPLE_INVOICES_CSV = fakturoidCsv([
     Vat: '210.0',
   }),
 ])
+
+// Hlavička exportu nákladů (jen názvy sloupců ze skutečného exportu), řádky jsou vymyšlené.
+export const FAKTUROID_EXPENSES_HEADER =
+  'Id,Number,Variable symbol,Document type,Supplier name,Supplier street,Supplier city,Supplier zip,Supplier country,Supplier registration no,Supplier vat no,Subject,Tax deductible,Status,Payment method,Received on,Issued on,Taxable fulfillment due,Due on,Paid on,Bank account,Iban,Swift bic,Currency,Exchange rate,Transferred tax liability,Subtotal,Total,Native subtotal,Native total,Paid amount,Payment method human,Rounding adjustment'
+
+const EXPENSE_COLUMNS = FAKTUROID_EXPENSES_HEADER.split(',')
+
+/** Řádek exportu nákladů: neuvedené sloupce prázdné, jinak výchozí hodnoty jako ve skutečném exportu. */
+export function expenseRow(values: Record<string, string>): string {
+  const row: Record<string, string> = {
+    'Document type': 'invoice',
+    'Supplier name': 'Fiktivní elektro s.r.o.',
+    'Supplier city': 'Brno',
+    'Supplier country': 'CZ',
+    'Tax deductible': 'true',
+    Status: 'paid',
+    'Payment method': 'card',
+    Currency: 'CZK',
+    'Exchange rate': '1.0',
+    'Transferred tax liability': 'false',
+    'Payment method human': 'Kartou',
+    'Rounding adjustment': '0,0',
+    ...values,
+  }
+  return EXPENSE_COLUMNS.map((c) => cell(row[c] ?? '')).join(',')
+}
+
+export const fakturoidExpensesCsv = (rows: string[]) => [FAKTUROID_EXPENSES_HEADER, ...rows].join(EOL) + EOL
+
+const dates = (date: string) => ({ 'Received on': date, 'Issued on': date, 'Taxable fulfillment due': date, 'Due on': date, 'Paid on': date })
+
+// Faktura, účtenka, zaokrouhlení, daňově neuznatelný, přenesená daňová povinnost a doklad v eurech.
+export const SAMPLE_EXPENSES_CSV = fakturoidExpensesCsv([
+  expenseRow({ Id: '9001', Number: 'N2026001', ...dates('2026-11-20'), Subtotal: '1000,0', Total: '1210,0' }),
+  expenseRow({ Id: '9002', Number: 'N2026002', 'Document type': 'bill', 'Supplier name': 'Fiktivní pumpa a.s.', ...dates('2026-12-03'), Subtotal: '826,45', Total: '1000,0' }),
+  expenseRow({ Id: '9003', Number: 'N2026003', ...dates('2026-10-28'), Subtotal: '413,2', Total: '500,0', 'Rounding adjustment': '0,03' }),
+  expenseRow({ Id: '9004', Number: 'N2026004', 'Supplier name': 'Fiktivní restaurace s.r.o.', 'Tax deductible': 'false', ...dates('2026-11-12'), Subtotal: '1000,0', Total: '1210,0' }),
+  expenseRow({ Id: '9005', Number: 'N2026005', 'Supplier name': 'Fiktivní služba Ltd.', Currency: 'EUR', 'Exchange rate': '25.0', 'Transferred tax liability': 'true', ...dates('2026-11-15'), Subtotal: '20,0', Total: '20,0' }),
+  expenseRow({ Id: '9006', Number: 'N2026006', 'Supplier name': 'Fiktivní e-shop GmbH', Currency: 'EUR', 'Exchange rate': '25.0', ...dates('2026-11-25'), Subtotal: '100,0', Total: '121,0' }),
+])

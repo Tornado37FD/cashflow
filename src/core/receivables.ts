@@ -4,7 +4,7 @@ import { rateOf } from './rates.ts'
 import type { CashflowData, Invoice } from './schema.ts'
 
 /** Částka z faktury v Kč: kurz z faktury, jinak ručně zadaný kurz, bez kurzu 0. */
-export function invoiceCzk(data: CashflowData, invoice: Invoice, amount: number): number {
+export function invoiceCzk(data: CashflowData, invoice: Pick<Invoice, 'currency' | 'exchangeRate'>, amount: number): number {
   if (invoice.currency === 'CZK') return amount
   return amount * (invoice.exchangeRate ?? rateOf(data, invoice.currency) ?? 0)
 }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { SAMPLE_INVOICES_CSV } from './fakturoid.fixtures.ts'
-import { readFakturoidCsv } from './fakturoid.ts'
-import { defaultVatFrom, importInvoices, invoiceEffects, pairPayments, syncInvoices, syncVatReserve, vatReserveOf } from './invoices.ts'
+import { SAMPLE_EXPENSES_CSV, SAMPLE_INVOICES_CSV } from './fakturoid.fixtures.ts'
+import { readFakturoidCsv, readFakturoidExpensesCsv } from './fakturoid.ts'
+import { defaultVatFrom, importExpenses, importInvoices, invoiceEffects, pairPayments, syncInvoices, syncVatReserve, vatReserveOf } from './invoices.ts'
 import { receivables, receivablesTotal } from './receivables.ts'
 import { cashflowDataSchema, type CashflowData, type Invoice, type Transaction } from './schema.ts'
 import { STARTER_CATEGORIES } from './starter.ts'
@@ -10,6 +10,9 @@ import { STARTER_CATEGORIES } from './starter.ts'
 const parsed = readFakturoidCsv(SAMPLE_INVOICES_CSV)
 if (!parsed.ok) throw new Error(parsed.error)
 const INVOICES = parsed.invoices
+const parsedExpenses = readFakturoidExpensesCsv(SAMPLE_EXPENSES_CSV)
+if (!parsedExpenses.ok) throw new Error(parsedExpenses.error)
+const EXPENSES = parsedExpenses.expenses
 
 const base: CashflowData = cashflowDataSchema.parse({
   version: 1,
@@ -136,6 +139,26 @@ describe('rezerva DPH k odvodu', () => {
     const data = syncVatReserve(migrated)
     expect(vatReserveOf(data)?.amount).toBe(3000)
     expect(data.transactions[0].vatReserved).toBeUndefined()
+  })
+
+  it('odečte DPH z nákladů podle DUZP, platba DPH vyrovná i je', () => {
+    const imported = importExpenses(importInvoices(base, INVOICES, '2026-11-01').data, EXPENSES)
+    expect([imported.added, imported.updated]).toEqual([6, 0])
+    expect(importExpenses(imported.data, EXPENSES).added).toBe(0)
+    const data = syncVatReserve(imported.data)
+    // + faktura 2100; − 210, − 173,55 (prosinec), − 21 € × 25 = 525. Říjnový náklad je před začátkem,
+    // neuznatelný a přenesená daňová povinnost mají DPH 0.
+    expect(vatReserveOf(data)?.amount).toBe(3000 + 2100 - 210 - 173.55 - 525)
+    expect(syncVatReserve(data)).toBe(data)
+    // Platba za listopad vyrovná listopadovou fakturu i náklady, prosincová účtenka zůstane.
+    const paid = syncVatReserve({ ...data, transactions: [pay('dph-11', '2026-12-24', -1365, { category: 'dph', type: 'vydaj' })] })
+    expect(vatReserveOf(paid)?.amount).toBe(3000 - 173.55)
+  })
+
+  it('náklady samy začátek pro DPH nastaví, jen když chybí', () => {
+    expect(importExpenses(base, EXPENSES, '2026-11-01').data.settings.vatReserveFrom).toBe('2026-11-01')
+    const set = { ...base, settings: { ...base.settings, vatReserveFrom: '2026-10-01' } }
+    expect(importExpenses(set, EXPENSES, '2026-11-01').data.settings.vatReserveFrom).toBe('2026-10-01')
   })
 
   it('chybějící rezervu založí', () => {

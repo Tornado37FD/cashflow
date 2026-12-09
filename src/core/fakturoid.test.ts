@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { AIRBANK_HEADER } from './airbank.fixtures.ts'
-import { fakturoidCsv, invoiceRow, SAMPLE_INVOICES_CSV } from './fakturoid.fixtures.ts'
-import { isFakturoidCsv, readFakturoidCsv } from './fakturoid.ts'
+import { expenseRow, fakturoidCsv, fakturoidExpensesCsv, invoiceRow, SAMPLE_EXPENSES_CSV, SAMPLE_INVOICES_CSV } from './fakturoid.fixtures.ts'
+import { isFakturoidCsv, isFakturoidExpensesCsv, readFakturoidCsv, readFakturoidExpensesCsv } from './fakturoid.ts'
 
 describe('export z Fakturoidu', () => {
   it('pozná se podle hlavičky', () => {
@@ -46,10 +46,8 @@ describe('export z Fakturoidu', () => {
     expect(result.invoices[0]).toMatchObject({ currency: 'EUR', exchangeRate: 25.1, vat: 21, taxableDate: '2026-11-05' })
   })
 
-  it('export nákladů odmítne', () => {
-    const expenses = SAMPLE_INVOICES_CSV.replaceAll('Client ', 'Supplier ')
-    expect(isFakturoidCsv(expenses)).toBe(true)
-    const result = readFakturoidCsv(expenses)
+  it('export nákladů jako faktury nenačte', () => {
+    const result = readFakturoidCsv(SAMPLE_EXPENSES_CSV)
     expect(result.ok).toBe(false)
     if (!result.ok) expect(result.error).toContain('export nákladů')
   })
@@ -58,5 +56,38 @@ describe('export z Fakturoidu', () => {
     expect(readFakturoidCsv('')).toEqual({ ok: false, error: 'Soubor je prázdný.' })
     const bad = readFakturoidCsv(fakturoidCsv([invoiceRow({ Number: 'X1', 'Issued on': '2026-11-05', Total: 'hodně' })]))
     expect(bad).toEqual({ ok: false, error: 'Faktura X1: nerozumím částce „hodně“.' })
+  })
+})
+
+describe('export nákladů z Fakturoidu', () => {
+  it('pozná se podle dodavatele', () => {
+    expect(isFakturoidExpensesCsv(SAMPLE_EXPENSES_CSV)).toBe(true)
+    expect(isFakturoidExpensesCsv(String.fromCharCode(0xfeff) + SAMPLE_EXPENSES_CSV)).toBe(true)
+    expect(isFakturoidExpensesCsv(SAMPLE_INVOICES_CSV)).toBe(false)
+    expect(isFakturoidExpensesCsv(AIRBANK_HEADER)).toBe(false)
+  })
+
+  it('DPH k odpočtu: zaokrouhlení, bez nároku 0, cizí měna s kurzem', () => {
+    const result = readFakturoidExpensesCsv(SAMPLE_EXPENSES_CSV)
+    if (!result.ok) throw new Error(result.error)
+    expect(result.expenses[0]).toEqual({
+      id: 'fakturoid-naklad:9001',
+      number: 'N2026001',
+      supplier: 'Fiktivní elektro s.r.o.',
+      issuedOn: '2026-11-20',
+      taxableDate: '2026-11-20',
+      total: 1210,
+      vat: 210,
+      currency: 'CZK',
+      source: 'fakturoid-csv',
+    })
+    expect(result.expenses.map((e) => e.vat)).toEqual([210, 173.55, 86.77, 0, 0, 21])
+    expect(result.expenses[5]).toMatchObject({ currency: 'EUR', exchangeRate: 25 })
+  })
+
+  it('srozumitelné chyby', () => {
+    expect(readFakturoidExpensesCsv('')).toEqual({ ok: false, error: 'Soubor je prázdný.' })
+    const bad = readFakturoidExpensesCsv(fakturoidExpensesCsv([expenseRow({ Number: 'N1', 'Issued on': '2026-11-05', Total: 'hodně' })]))
+    expect(bad).toEqual({ ok: false, error: 'Náklad N1: nerozumím částce „hodně“.' })
   })
 })

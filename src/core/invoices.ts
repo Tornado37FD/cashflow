@@ -1,13 +1,14 @@
 // Vystavené faktury (SPEC.md, sekce 6 – Vystavené faktury z Fakturoidu): import z exportu,
-// párování s příchozími platbami a DPH do rezervy „DPH k odvodu“ podle DUZP. Čisté funkce bez UI.
+// párování s příchozími platbami a rezerva „DPH k odvodu“ podle DUZP: + DPH z faktur, − odpočet
+// DPH z nákladů. Čisté funkce bez UI.
 //
-// syncInvoices se volá při každém uložení dat (App.tsx). Je idempotentní: u faktury si pamatuje,
-// kolik DPH z ní je v rezervě (vatReserved), a dorovná jen rozdíl. Tak sedí i opakovaný import,
-// storno faktury nebo vrácení platby DPH do fronty k roztřídění.
+// syncInvoices se volá při každém uložení dat (App.tsx). Je idempotentní: u faktury i nákladu si
+// pamatuje, o kolik změnil rezervu (vatReserved), a dorovná jen rozdíl. Tak sedí i opakovaný
+// import, storno faktury nebo vrácení platby DPH do fronty k roztřídění.
 import { findCategory, shiftMonth } from './calc.ts'
 import { newId } from './edit.ts'
 import { invoiceCzk } from './receivables.ts'
-import type { CashflowData, Invoice, Reserve, Transaction } from './schema.ts'
+import type { CashflowData, Expense, Invoice, Reserve, Transaction } from './schema.ts'
 import { categorize, normalize } from './sorting.ts'
 
 const round2 = (n: number) => Math.round(n * 100) / 100
@@ -43,6 +44,31 @@ export function importInvoices(data: CashflowData, incoming: Invoice[], vatFrom?
   }
   const settings = data.settings.vatReserveFrom || !vatFrom ? data.settings : { ...data.settings, vatReserveFrom: vatFrom }
   return { data: { ...data, settings, invoices }, added, updated }
+}
+
+/**
+ * Uloží náklady z exportu: nové přidá, známé (podle id z Fakturoidu) aktualizuje.
+ * `vatFrom` = od kterého DUZP počítat DPH v rezervě; uloží se jen poprvé (jako u faktur).
+ */
+export function importExpenses(data: CashflowData, incoming: Expense[], vatFrom?: string): InvoiceImport {
+  const expenses = [...data.expenses]
+  let added = 0
+  let updated = 0
+  for (const expense of incoming) {
+    const i = expenses.findIndex((x) => x.id === expense.id)
+    if (i < 0) {
+      expenses.push(expense)
+      added++
+      continue
+    }
+    const merged: Expense = { ...expenses[i], ...expense }
+    if (JSON.stringify(merged) !== JSON.stringify(expenses[i])) {
+      expenses[i] = merged
+      updated++
+    }
+  }
+  const settings = data.settings.vatReserveFrom || !vatFrom ? data.settings : { ...data.settings, vatReserveFrom: vatFrom }
+  return { data: { ...data, settings, expenses }, added, updated }
 }
 
 /** Výchozí začátek pro DPH: první den minulého měsíce (DPH za něj se platí až teď do 25.). */
@@ -140,10 +166,11 @@ export function vatSettledBefore(data: CashflowData): string {
 }
 
 /**
- * Rezerva „DPH k odvodu“ = DPH z faktur s DUZP od settings.vatReserveFrom (bez stornovaných),
- * které ještě nevyrovnala platba DPH (vatSettledBefore). Platba DPH z rezervy odečte celé DPH
- * vyrovnaných faktur, ne zaplacenou částku: ta je menší o odpočet DPH z nákladů, a ten se tak
- * vrátí do volných peněz. Ručně zadaná část rezervy zůstane. Když rezerva chybí, založí se.
+ * Rezerva „DPH k odvodu“ = DPH z faktur − DPH k odpočtu z nákladů, obojí s DUZP od
+ * settings.vatReserveFrom (bez stornovaných faktur), co ještě nevyrovnala platba DPH
+ * (vatSettledBefore). Platba DPH tak z rezervy odečte celé období, ne zaplacenou částku: když
+ * nějaký náklad ve Fakturoidu chybí, zbytek odpočtu se po platbě stejně vrátí do volných peněz.
+ * Ručně zadaná část rezervy zůstane. Když rezerva chybí, založí se.
  */
 export function syncVatReserve(data: CashflowData, makeId: (prefix: string) => string = newId): CashflowData {
   const from = data.settings.vatReserveFrom
@@ -159,6 +186,14 @@ export function syncVatReserve(data: CashflowData, makeId: (prefix: string) => s
     delta += target - (i.vatReserved ?? 0)
     changed = true
     return { ...i, vatReserved: target }
+  })
+  const expenses = data.expenses.map((e) => {
+    const open = e.taxableDate >= from && e.taxableDate >= settledBefore
+    const target = open ? -round2(invoiceCzk(data, e, e.vat)) : 0
+    if (target === (e.vatReserved ?? 0)) return e
+    delta += target - (e.vatReserved ?? 0)
+    changed = true
+    return { ...e, vatReserved: target }
   })
   // Dřívější verze odečítala z rezervy zaplacenou částku (vatReserved u platby). Vrátit a smazat.
   const transactions = data.transactions.map((t) => {
@@ -177,7 +212,7 @@ export function syncVatReserve(data: CashflowData, makeId: (prefix: string) => s
       : reserve
         ? data.reserves.map((r) => (r.id === reserve.id ? { ...r, amount: round2(r.amount + delta) } : r))
         : [...data.reserves, { id: makeId('rezerva'), name: 'DPH k odvodu', scope: 'firma' as const, amount: delta }]
-  return { ...data, invoices, transactions, reserves }
+  return { ...data, invoices, expenses, transactions, reserves }
 }
 
 /** Spárovat platby s fakturami a dorovnat rezervu DPH. Volá se před každým uložením. */

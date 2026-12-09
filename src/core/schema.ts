@@ -147,6 +147,22 @@ const invoice = z.looseObject({
   vatReserved: z.number().optional(), // kolik DPH z faktury už je v rezervě (core/invoices.ts)
 })
 
+// Přijatý doklad (náklad) z Fakturoidu. Jen kvůli odpočtu DPH v rezervě (core/invoices.ts),
+// platby za náklady má aplikace z výpisu.
+const expense = z.looseObject({
+  id: z.string(), // "fakturoid-naklad:<Id z Fakturoidu>"
+  number: z.string(),
+  supplier: z.string(),
+  issuedOn: z.string(),
+  taxableDate: z.string(), // DUZP
+  total: z.number(),
+  vat: z.number(), // DPH k odpočtu; 0 u daňově neuznatelných a u přenesené daňové povinnosti
+  currency: z.string(),
+  exchangeRate: z.number().optional(), // kurz z dokladu v cizí měně (Kč za 1 jednotku)
+  source: z.enum(['fakturoid-csv']),
+  vatReserved: z.number().optional(), // o kolik doklad už snížil rezervu DPH (záporné číslo)
+})
+
 const snapshot = z.looseObject({
   month: z.string(),
   netWorth: z.number(),
@@ -170,6 +186,7 @@ export const cashflowDataSchema = z.looseObject({
   rules: z.array(rule).default([]),
   transactions: z.array(transaction).default([]),
   invoices: z.array(invoice).default([]),
+  expenses: z.array(expense).default([]),
   snapshots: z.array(snapshot).default([]),
   // Poslední import pro kartu na Přehledu (SPEC.md, sekce 5.1): kdy, kolik nových plateb, kolik se zařadilo samo.
   lastImport: z.looseObject({ date: z.string(), added: z.number(), sorted: z.number() }).optional(),
@@ -188,6 +205,7 @@ export type Category = z.infer<typeof category>
 export type Rule = z.infer<typeof rule>
 export type Transaction = z.infer<typeof transaction>
 export type Invoice = z.infer<typeof invoice>
+export type Expense = z.infer<typeof expense>
 export type Snapshot = z.infer<typeof snapshot>
 
 export type ParseResult = { ok: true; data: CashflowData } | { ok: false; errors: string[] }
@@ -206,6 +224,7 @@ const SECTION_NAMES: Record<string, string> = {
   rules: 'Pravidla',
   transactions: 'Transakce',
   invoices: 'Faktury',
+  expenses: 'Náklady',
   snapshots: 'Snímky',
 }
 
