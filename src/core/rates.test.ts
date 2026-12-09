@@ -21,10 +21,10 @@ describe('kurzy', () => {
 
   it('uloží ruční kurz s datem a přepočte částku', () => {
     const next = setRate(data, 'EUR', 25.1, '2026-12-09')
-    expect(next.settings.rates).toEqual({ EUR: { rate: 25.1, date: '2026-12-09' } })
+    expect(next.settings.rates).toEqual({ EUR: { rate: 25.1, date: '2026-12-09', source: 'rucne' } })
     expect(toCzk(next, 10, 'EUR')).toBeCloseTo(251)
     expect(data.settings.rates).toBeUndefined()
-    expect(setRate(next, 'USD', 23, '2026-12-10').settings.rates).toEqual({ EUR: { rate: 25.1, date: '2026-12-09' }, USD: { rate: 23, date: '2026-12-10' } })
+    expect(setRate(next, 'USD', 23, '2026-12-10').settings.rates).toEqual({ EUR: { rate: 25.1, date: '2026-12-09', source: 'rucne' }, USD: { rate: 23, date: '2026-12-10', source: 'rucne' } })
   })
 
   it('nulový nebo záporný kurz se nebere', () => {

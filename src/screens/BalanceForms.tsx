@@ -74,7 +74,7 @@ export function AccountForm({ data, commit, onClose, item, prefill, onSaved }: B
   )
 }
 
-/** Ručně zadaný kurz (SPEC.md, sekce 6: měnové účty), než přijdou automatické kurzy ČNB. */
+/** Ručně zadaný kurz (SPEC.md, sekce 6: měnové účty), když automatický z ECB nesedí nebo chybí. */
 export function RateForm({ data, commit, onClose, currency }: Base & { currency: string }) {
   const current = data.settings.rates?.[currency]?.rate
   const [rate, setRateText] = useState(amountToInput(current))
@@ -87,7 +87,7 @@ export function RateForm({ data, commit, onClose, currency }: Base & { currency:
 
   return (
     <FormSheet title={`Kurz ${currency}`} onClose={onClose} onSubmit={submit}>
-      <Field label={`Kolik Kč stojí 1 ${currency}`} hint="Třeba kurz ČNB z cnb.cz. Platí pro všechny zůstatky a platby v této měně, dokud ho nezměníš.">
+      <Field label={`Kolik Kč stojí 1 ${currency}`} hint="Třeba kurz ČNB z cnb.cz. Platí pro všechny zůstatky a platby v této měně, dokud ECB nevydá novější kurz.">
         <input className="input input-big num" inputMode="decimal" value={rate} onChange={(e) => setRateText(e.target.value)} placeholder="0" data-autofocus />
       </Field>
     </FormSheet>

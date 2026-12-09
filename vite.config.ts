@@ -14,7 +14,8 @@ const CSP = [
   "manifest-src 'self'",
   "worker-src 'self'",
   // OneDrive posílá obsah souborů z vlastních adres (dnes microsoftpersonalcontent.com, dřív files.1drv.com).
-  "connect-src 'self' https://login.microsoftonline.com https://graph.microsoft.com https://my.microsoftpersonalcontent.com https://*.files.1drv.com",
+  // Kurzy ECB a ceny aktiv (data/market.ts) z veřejných API.
+  "connect-src 'self' https://login.microsoftonline.com https://graph.microsoft.com https://my.microsoftpersonalcontent.com https://*.files.1drv.com https://api.frankfurter.dev",
   // Tiché přihlášení MSAL běží ve skrytém iframu.
   "frame-src https://login.microsoftonline.com https://login.live.com",
   "base-uri 'none'",

@@ -284,7 +284,11 @@ function AccountingView({ data, canEdit, edit, add }: ViewProps) {
                   <Row
                     key={currency}
                     title={rate === null ? currency : `1 ${currency} = ${formatRate(rate)} Kč`}
-                    sub={rate === null ? 'Chybí kurz, bez něj se částky v této měně nezapočítají.' : entry ? `zadáno ${formatIsoDate(entry.date)}` : undefined}
+                    sub={
+                      rate === null
+                        ? 'Chybí kurz, bez něj se částky v této měně nezapočítají.'
+                        : entry && (entry.source === 'ecb' ? `ECB ${formatIsoDate(entry.date)}` : `zadáno ručně ${formatIsoDate(entry.date)}`)
+                    }
                     value={canEdit ? (rate === null ? 'Zadat' : 'Změnit') : undefined}
                     valueClass={rate === null ? 'warn' : 'muted'}
                     onClick={edit({ type: 'rate', currency })}
@@ -292,7 +296,7 @@ function AccountingView({ data, canEdit, edit, add }: ViewProps) {
                 )
               })}
             </div>
-            <p className="hint">Ručně zadaný kurz, automatické kurzy ČNB přijdou později.</p>
+            <p className="hint">Kurzy ECB se stahují samy jednou denně. Ručně zadaný kurz platí, dokud ECB nevydá novější.</p>
           </>
         )}
         {data.invoices.length > 0 && <Receivables data={data} today={today} />}

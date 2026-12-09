@@ -1,6 +1,6 @@
-// Kurzy pro účty a platby v EUR a USD (SPEC.md, sekce 6: měnové účty).
-// Než budou automatické kurzy ČNB (F3), platí ručně zadaný kurz: kolik Kč stojí 1 jednotka měny.
-// Bez kurzu se částka v cizí měně do součtů nezapočítá. Čisté funkce bez UI.
+// Kurzy pro účty a platby v EUR a USD (SPEC.md, sekce 6: měnové účty): kolik Kč stojí 1 jednotka
+// měny. Stahují se samy z ECB (core/market.ts), jde je zadat i ručně. Bez kurzu se částka v cizí
+// měně do součtů nezapočítá. Čisté funkce bez UI.
 import type { CashflowData } from './schema.ts'
 
 /** Kurz měny v Kč, CZK = 1, bez zadaného kurzu null. */
@@ -26,5 +26,5 @@ export function foreignCurrencies(data: CashflowData): string[] {
 
 /** Uloží ručně zadaný kurz s datem zadání ('RRRR-MM-DD'). */
 export function setRate(data: CashflowData, currency: string, rate: number, date: string): CashflowData {
-  return { ...data, settings: { ...data.settings, rates: { ...data.settings.rates, [currency]: { rate, date } } } }
+  return { ...data, settings: { ...data.settings, rates: { ...data.settings.rates, [currency]: { rate, date, source: 'rucne' } } } }
 }

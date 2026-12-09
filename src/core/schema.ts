@@ -20,8 +20,8 @@ const settings = z.looseObject({
   vatRate: z.number().default(0.21),
   vatPayer: z.boolean().default(true),
   envelopes: z.array(envelope).default([]),
-  // Ručně zadané kurzy (Kč za 1 EUR/USD) a kdy byly zadané. Automatické kurzy ČNB přijdou ve F3.
-  rates: z.record(z.string(), z.looseObject({ rate: z.number(), date: z.string() })).optional(),
+  // Kurzy (Kč za 1 EUR/USD): automaticky z ECB (core/market.ts), nebo ručně zadané. Datum kurzu.
+  rates: z.record(z.string(), z.looseObject({ rate: z.number(), date: z.string(), source: z.enum(['rucne', 'ecb']).optional() })).optional(),
   // Od kterého DUZP se DPH z faktur přičítá do rezervy „DPH k odvodu“ (volí se při prvním importu faktur).
   vatReserveFrom: z.string().optional(),
 })

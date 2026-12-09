@@ -1,11 +1,13 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { AccountInfo } from '@azure/msal-browser'
 import { initAuth, login, logout } from './auth/auth.ts'
 import type { View } from './core/calc.ts'
+import { isoDate } from './core/edit.ts'
 import { formatDate } from './core/format.ts'
 import { takeSnapshot } from './core/history.ts'
 import { syncInvoices } from './core/invoices.ts'
 import type { CashflowData } from './core/schema.ts'
+import { fetchMarket, markMarketChecked, marketCheckedToday } from './data/market.ts'
 import { ConflictError } from './data/onedrive.ts'
 import { useCashflowData } from './data/useCashflowData.ts'
 import { BalanceSheet } from './screens/BalanceSheet.tsx'
@@ -53,6 +55,24 @@ export default function App() {
     },
     [save],
   )
+
+  // Kurzy (a ceny aktiv) jednou denně, jen když jde ukládat. Zapíšou se do dat platných po stažení.
+  const latest = useRef<CashflowData | null>(null)
+  useEffect(() => {
+    latest.current = state.status === 'ready' ? state.data : null
+  })
+  const online = state.status === 'ready' && state.origin === 'onedrive'
+  useEffect(() => {
+    const today = isoDate(new Date())
+    if (!online || !latest.current || marketCheckedToday(today)) return
+    void fetchMarket(latest.current).then(async (update) => {
+      const current = latest.current
+      if (!update || !current) return
+      markMarketChecked(today)
+      const next = update(current)
+      if (next !== current) await commit(next).catch(() => undefined)
+    })
+  }, [online, commit])
 
   const openTab = (next: Tab) => {
     setTab(next)
