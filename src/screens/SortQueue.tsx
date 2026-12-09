@@ -105,7 +105,6 @@ function GroupCard(props: {
   onSkip: () => void
 }) {
   const { data, group, busy } = props
-  const [today] = useState(() => new Date())
   const [remember, setRemember] = useState(Boolean(group.ruleField))
   const [ruleText, setRuleText] = useState(group.ruleText ?? '')
   const [showOther, setShowOther] = useState(false)
@@ -140,7 +139,7 @@ function GroupCard(props: {
         {group.transactions.slice(0, 2).map((t) => (
           <Row
             key={t.id}
-            title={formatDate(new Date(`${t.date}T00:00`), today)}
+            title={formatDate(new Date(`${t.date}T00:00`))}
             sub={t.message && t.message !== group.title ? t.message : undefined}
             value={formatAmount(t.amount, t.currency)}
             valueClass={signClass(t.amount)}

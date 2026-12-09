@@ -1,5 +1,6 @@
 // Sdílené stavební kameny obrazovek: vysouvací panel, přepínač, políčka, řádky seznamu.
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { maskDate } from '../core/format.ts'
 import type { CashflowData } from '../core/schema.ts'
 
 /** Uloží nová data. Konflikt s jiným zařízením řeší App dialogem, jiné chyby se vyhodí. */
@@ -142,6 +143,11 @@ export function Field({ label, hint, children }: { label: string; hint?: string;
 }
 
 /** Skupina bez <label> (pro přepínače z tlačítek). */
+/** Datum dd/mm/rrrr: na mobilu číselná klávesnice, lomítka se doplní sama. */
+export function DateInput({ value, onChange }: { value: string; onChange: (text: string) => void }) {
+  return <input className="input num" inputMode="numeric" placeholder="dd/mm/rrrr" maxLength={10} value={value} onChange={(e) => onChange(maskDate(e.target.value))} />
+}
+
 export function FieldGroup({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="field">

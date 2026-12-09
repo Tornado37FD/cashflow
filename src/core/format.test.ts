@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { amountToInput, formatAmount, formatCzk, formatCzkValue, formatDate, formatIsoDate, formatMoney, formatMonth, formatMonths, formatPercent, formatRate, parseAmount, plural } from './format.ts'
+import { amountToInput, dateToInput, formatAmount, formatCzk, formatCzkValue, formatDate, formatIsoDate, formatMoney, formatMonth, formatMonths, formatPercent, formatRate, maskDate, parseAmount, parseInputDate, plural } from './format.ts'
 
 // Intl v cs-CZ odděluje tisíce i měnu nezlomitelnou mezerou – pro čitelnost testu ji nahradíme obyčejnou.
 const plain = (s: string) => s.replace(/\s/g, ' ')
@@ -67,10 +67,9 @@ describe('parseAmount', () => {
 })
 
 describe('formatDate a formatMoney', () => {
-  const today = new Date(2026, 11, 8)
-  it('v aktuálním roce bez roku, jinak s rokem', () => {
-    expect(formatDate(new Date(2026, 11, 15), today)).toBe('15. 12.')
-    expect(formatDate(new Date(2027, 0, 5), today)).toBe('5. 1. 2027')
+  it('datum vždy jako dd/mm/rrrr', () => {
+    expect(formatDate(new Date(2026, 11, 15))).toBe('15/12/2026')
+    expect(formatDate(new Date(2027, 0, 5))).toBe('05/01/2027')
   })
   it('cizí měna se ukáže ve své měně', () => {
     expect(formatMoney(1250, 'EUR').replace(/\s/g, ' ')).toBe('1 250 €')
@@ -105,8 +104,9 @@ describe('formatMonth a formatIsoDate', () => {
   })
 
   it('datum z RRRR-MM-DD, nesmysl vrátí, jak je', () => {
-    expect(formatIsoDate('2026-11-30', today)).toBe(formatDate(new Date(2026, 10, 30), today))
-    expect(formatIsoDate('zítra', today)).toBe('zítra')
+    expect(formatIsoDate('2026-11-30')).toBe('30/11/2026')
+    expect(formatIsoDate('2026-11-30T10:00:00Z')).toBe('30/11/2026')
+    expect(formatIsoDate('zítra')).toBe('zítra')
   })
 })
 
@@ -114,5 +114,31 @@ describe('formatRate', () => {
   it('kurz se dvěma až třemi desetinnými místy', () => {
     expect(formatRate(25.1)).toBe('25,10')
     expect(formatRate(23.456)).toBe('23,456')
+  })
+})
+
+describe('datum ve formuláři (dd/mm/rrrr)', () => {
+  it('do políčka a zpět', () => {
+    expect(dateToInput('2026-12-09')).toBe('09/12/2026')
+    expect(dateToInput(null)).toBe('')
+    expect(parseInputDate('09/12/2026')).toBe('2026-12-09')
+    expect(parseInputDate('9.12.2026')).toBe('2026-12-09')
+    expect(parseInputDate('09122026')).toBe('2026-12-09')
+  })
+
+  it('nesmysl je null', () => {
+    expect(parseInputDate('')).toBeNull()
+    expect(parseInputDate('31/02/2026')).toBeNull()
+    expect(parseInputDate('09/12/26')).toBeNull()
+    expect(parseInputDate('12/2026')).toBeNull()
+    expect(parseInputDate('1/2/3/2026')).toBeNull()
+  })
+
+  it('lomítka se při psaní doplní sama', () => {
+    expect(maskDate('0')).toBe('0')
+    expect(maskDate('091')).toBe('09/1')
+    expect(maskDate('09122026')).toBe('09/12/2026')
+    expect(maskDate('09/12/20261')).toBe('09/12/2026')
+    expect(maskDate('09/1')).toBe('09/1')
   })
 })

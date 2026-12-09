@@ -2,10 +2,10 @@
 import { useState } from 'react'
 import { findCategory } from '../core/calc.ts'
 import { keepSign, newId, removeItem, upsertItem } from '../core/edit.ts'
-import { amountToInput } from '../core/format.ts'
+import { amountToInput, dateToInput } from '../core/format.ts'
 import type { CashflowData, Category, Recurring } from '../core/schema.ts'
-import { FREQUENCIES, KIND_TITLES, SCOPES, dropUndefined, requireAmount, requireName } from './forms.ts'
-import { Check, Field, FieldGroup, FormSheet, Segmented, type Commit } from './ui.tsx'
+import { dropUndefined, FREQUENCIES, KIND_TITLES, optionalDate, requireAmount, requireName, SCOPES } from './forms.ts'
+import { Check, type Commit, DateInput, Field, FieldGroup, FormSheet, Segmented } from './ui.tsx'
 
 export type RecurringPrefill = Partial<Pick<Recurring, 'name' | 'amount' | 'frequency' | 'nextDate' | 'category' | 'scope' | 'isSubscription' | 'source'>>
 
@@ -21,7 +21,7 @@ export function RecurringForm({ data, commit, onClose, item, prefill }: Props) {
   const [frequency, setFrequency] = useState<Recurring['frequency']>(start.frequency ?? 'mesicne')
   const [category, setCategory] = useState(startCategory?.id ?? start.category ?? data.categories[0]?.id ?? '')
   const [scope, setScope] = useState(start.scope ?? startCategory?.scope ?? 'osobni')
-  const [nextDate, setNextDate] = useState(start.nextDate?.slice(0, 10) ?? '')
+  const [nextDate, setNextDate] = useState(dateToInput(start.nextDate))
   const [subscription, setSubscription] = useState(start.isSubscription ?? false)
   const [active, setActive] = useState(item?.active ?? true)
   const unknownCategory = category && !data.categories.some((c) => c.id === category) ? category : null
@@ -39,7 +39,7 @@ export function RecurringForm({ data, commit, onClose, item, prefill }: Props) {
       name: requireName(name),
       amount: keepSign(item?.amount, requireAmount(amount, 'Částka')),
       frequency,
-      nextDate: nextDate || (item?.nextDate === undefined ? undefined : null),
+      nextDate: optionalDate(nextDate, 'Další platba') ?? (item?.nextDate === undefined ? undefined : null),
       category,
       scope,
       isSubscription: subscription,
@@ -92,7 +92,7 @@ export function RecurringForm({ data, commit, onClose, item, prefill }: Props) {
         <Segmented label="Čí" options={SCOPES} value={scope} onChange={setScope} />
       </FieldGroup>
       <Field label="Další platba (nepovinné)">
-        <input className="input" type="date" value={nextDate} onChange={(e) => setNextDate(e.target.value)} />
+        <DateInput value={nextDate} onChange={setNextDate} />
       </Field>
       <Check label="Je to subskripce" checked={subscription} onChange={setSubscription} />
       {item && <Check label="Aktivní (počítá se do cashflow)" checked={active} onChange={setActive} />}

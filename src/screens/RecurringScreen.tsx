@@ -41,7 +41,7 @@ export function RecurringScreen({ data, view, onViewChange, canEdit, commit }: P
     const sub = [
       r.category?.name ?? r.item.category,
       view === 'vse' ? scopeLabel(r.item.scope) : null,
-      r.next ? `další ${formatDate(r.next, today)}` : null,
+      r.next ? `další ${formatDate(r.next)}` : null,
     ]
       .filter(Boolean)
       .join(' · ')
@@ -98,7 +98,7 @@ export function RecurringScreen({ data, view, onViewChange, canEdit, commit }: P
               <div key={s.key}>
                 <Row
                   title={s.name}
-                  sub={[s.frequency === 'rocne' ? 'ročně' : 'měsíčně', `${s.count}× ve výpisu`, `naposledy ${formatIsoDate(s.last, today).replaceAll(' ', NBSP)}`, view === 'vse' ? scopeLabel(s.scope) : null]
+                  sub={[s.frequency === 'rocne' ? 'ročně' : 'měsíčně', `${s.count}× ve výpisu`, `naposledy${NBSP}${formatIsoDate(s.last)}`, view === 'vse' ? scopeLabel(s.scope) : null]
                     .filter(Boolean)
                     .join(' · ')}
                   value={formatCzk(-s.amount)}

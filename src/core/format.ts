@@ -59,18 +59,41 @@ export function formatMoney(amount: number, currency: string): string {
   return format.format(amount)
 }
 
-const dayMonth = new Intl.DateTimeFormat('cs-CZ', { day: 'numeric', month: 'numeric' })
-const dayMonthYear = new Intl.DateTimeFormat('cs-CZ', { day: 'numeric', month: 'numeric', year: 'numeric' })
+const pad2 = (n: number) => String(n).padStart(2, '0')
 
-/** Datum krátce: 15. 1., v jiném roce 15. 1. 2027. */
-export function formatDate(date: Date, today: Date): string {
-  return date.getFullYear() === today.getFullYear() ? dayMonth.format(date) : dayMonthYear.format(date)
+/** Datum dd/mm/rrrr: 09/12/2026. */
+export function formatDate(date: Date): string {
+  return `${pad2(date.getDate())}/${pad2(date.getMonth() + 1)}/${date.getFullYear()}`
 }
 
-/** Datum 'RRRR-MM-DD' krátce, viz formatDate. */
-export function formatIsoDate(iso: string, today: Date): string {
-  const date = new Date(`${iso}T00:00`)
-  return Number.isNaN(date.getTime()) ? iso : formatDate(date, today)
+/** Datum 'RRRR-MM-DD' jako dd/mm/rrrr. Co není datum, vrátí beze změny. */
+export function formatIsoDate(iso: string): string {
+  const date = new Date(`${iso.slice(0, 10)}T00:00`)
+  return Number.isNaN(date.getTime()) ? iso : formatDate(date)
+}
+
+/** Datum do políčka formuláře: '2026-12-09' → '09/12/2026', bez data ''. */
+export function dateToInput(iso: string | null | undefined): string {
+  return iso ? formatIsoDate(iso) : ''
+}
+
+/** Při psaní data doplní lomítka: „0912“ → „09/12“, „09122026“ → „09/12/2026“. */
+export function maskDate(text: string): string {
+  const digits = text.replace(/[^0-9]/g, '').slice(0, 8)
+  return [digits.slice(0, 2), digits.slice(2, 4), digits.slice(4)].filter(Boolean).join('/')
+}
+
+/** Datum z formuláře: „09/12/2026“ (i 9.12.2026 nebo 09122026) → 'RRRR-MM-DD'. Nesmysl → null. */
+export function parseInputDate(text: string): string | null {
+  const parts = text.trim().split(/[^0-9]+/).filter(Boolean)
+  const [d, m, y] = parts.length === 1 && parts[0].length === 8 ? [parts[0].slice(0, 2), parts[0].slice(2, 4), parts[0].slice(4)] : parts
+  if (parts.length > 3 || !d || !m || !y || y.length !== 4) return null
+  const day = Number(d)
+  const month = Number(m)
+  const year = Number(y)
+  const date = new Date(year, month - 1, day)
+  if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day) return null
+  return `${year}-${pad2(month)}-${pad2(day)}`
 }
 
 const MONTHS = ['leden', 'únor', 'březen', 'duben', 'květen', 'červen', 'červenec', 'srpen', 'září', 'říjen', 'listopad', 'prosinec']

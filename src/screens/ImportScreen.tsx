@@ -8,7 +8,7 @@ import { cashCountDue, countCash } from '../core/cash.ts'
 import { detectRecurring } from '../core/detection.ts'
 import { findCashAccount, isoDate } from '../core/edit.ts'
 import { isFakturoidCsv, readFakturoidCsv } from '../core/fakturoid.ts'
-import { formatAmount, formatCzk, formatCzkValue, formatDate, formatIsoDate, formatMoney, parseAmount, plural, pluralForm } from '../core/format.ts'
+import { dateToInput, formatAmount, formatCzk, formatCzkValue, formatDate, formatIsoDate, formatMoney, parseAmount, parseInputDate, plural, pluralForm } from '../core/format.ts'
 import { applyImport, candidateAccounts, importedSummary, matchAccount, previewPart, type ImportItem, type PartPreview } from '../core/importer.ts'
 import { defaultVatFrom, importInvoices, invoiceEffects, syncInvoices, type InvoiceEffects } from '../core/invoices.ts'
 import { autoSort, unsortedGroups } from '../core/sorting.ts'
@@ -16,7 +16,7 @@ import type { Account, CashflowData, Invoice } from '../core/schema.ts'
 import { AccountForm } from './BalanceForms.tsx'
 import { ErrorList } from './ErrorList.tsx'
 import { SortQueue } from './SortQueue.tsx'
-import { Field, Row, type Commit } from './ui.tsx'
+import { DateInput, Field, Row, type Commit } from './ui.tsx'
 import { signClass } from './views.ts'
 
 type Props = { data: CashflowData; canEdit: boolean; commit: Commit }
@@ -43,9 +43,7 @@ const NEW_ACCOUNT = '__novy'
 const ACCEPT = '.csv,text/csv,text/comma-separated-values,application/csv,application/vnd.ms-excel,text/plain'
 
 const toDate = (iso: string) => new Date(`${iso}T00:00`)
-// Datum se nerozdělí na dva řádky („1. 12.“ zůstane pohromadě).
-const NBSP = String.fromCharCode(0xa0)
-const shortDate = (iso: string, today: Date) => formatDate(toDate(iso), today).replaceAll(' ', NBSP)
+const shortDate =(iso: string) => formatDate(toDate(iso))
 const isCurrency = (c: string): c is Account['currency'] => c === 'CZK' || c === 'EUR' || c === 'USD'
 
 export function ImportScreen({ data, canEdit, commit }: Props) {
@@ -53,7 +51,7 @@ export function ImportScreen({ data, canEdit, commit }: Props) {
   const fileInput = useRef<HTMLInputElement>(null)
   const [files, setFiles] = useState<Loaded[] | null>(null)
   const [invoiceFile, setInvoiceFile] = useState<InvoiceFile | null>(null)
-  const [vatFrom, setVatFrom] = useState(() => defaultVatFrom(isoDate(today)))
+  const [vatFrom, setVatFrom] = useState(() => dateToInput(defaultVatFrom(isoDate(today))))
   const [fileErrors, setFileErrors] = useState<string[]>([])
   const [picks, setPicks] = useState<Record<string, string>>({})
   const [newAccountFor, setNewAccountFor] = useState<Loaded | null>(null)
@@ -111,13 +109,16 @@ export function ImportScreen({ data, canEdit, commit }: Props) {
       const account = accountOf(f)
       return account ? [{ part: f.part, account }] : []
     })
+    // Začátek pro DPH se volí jen při prvním importu faktur.
+    const vatStart = invoiceFile && !data.settings.vatReserveFrom ? parseInputDate(vatFrom) : undefined
+    if (vatStart === null) return setError('DPH do rezervy: zadej datum ve tvaru dd/mm/rrrr, třeba 01/11/2026.')
     setBusy(true)
     setError(null)
     try {
       let next = data
       const payments = items.length > 0 ? applyImport(data, items, isoDate(new Date())) : null
       if (payments) next = payments.data
-      const invoices = invoiceFile ? importInvoices(next, invoiceFile.invoices, vatFrom || undefined) : null
+      const invoices = invoiceFile ? importInvoices(next, invoiceFile.invoices, vatStart) : null
       if (invoices) next = invoices.data
       // Spárování a rezerva DPH se dělají i při ukládání, tady kvůli zprávě, co se změnilo.
       const synced = syncInvoices(next)
@@ -259,7 +260,7 @@ export function ImportScreen({ data, canEdit, commit }: Props) {
             </div>
             <p className="hint">
               {part.fileName}
-              {dates.length > 0 && ` · ${shortDate(dates[0], today)} – ${shortDate(dates.at(-1)!, today)}`}
+              {dates.length > 0 && ` · ${shortDate(dates[0])} – ${shortDate(dates.at(-1)!)}`}
             </p>
             {part.rows.length === 0 ? (
               <p className="muted">V souboru nejsou žádné zaúčtované platby.</p>
@@ -299,7 +300,7 @@ export function ImportScreen({ data, canEdit, commit }: Props) {
                   <Row
                     key={t.id}
                     title={t.counterparty ?? t.message ?? (t.amount < 0 ? 'Odchozí platba' : 'Příchozí platba')}
-                    sub={[formatDate(toDate(t.date), today), t.category && findCategory(data.categories, t.category)?.name].filter(Boolean).join(' · ')}
+                    sub={[formatDate(toDate(t.date)), t.category && findCategory(data.categories, t.category)?.name].filter(Boolean).join(' · ')}
                     value={formatAmount(t.amount, t.currency)}
                     valueClass={signClass(t.amount)}
                   />
@@ -312,7 +313,7 @@ export function ImportScreen({ data, canEdit, commit }: Props) {
       })}
 
       {invoiceFile && invoicePreview && (
-        <InvoicePreview data={data} file={invoiceFile} added={invoicePreview.added} updated={invoicePreview.updated} vatFrom={vatFrom} onVatFrom={setVatFrom} today={today} />
+        <InvoicePreview data={data} file={invoiceFile} added={invoicePreview.added} updated={invoicePreview.updated} vatFrom={vatFrom} onVatFrom={setVatFrom} />
       )}
 
       {files && (
@@ -328,7 +329,7 @@ export function ImportScreen({ data, canEdit, commit }: Props) {
         </section>
       )}
 
-      {!files && <ImportedSummary data={data} today={today} />}
+      {!files && <ImportedSummary data={data} />}
 
       {sorting !== null && <SortQueue data={data} commit={commit} autoSorted={sorting} onClose={() => setSorting(null)} />}
 
@@ -349,8 +350,8 @@ export function ImportScreen({ data, canEdit, commit }: Props) {
 }
 
 /** Náhled exportu z Fakturoidu: kolik faktur je nových a změněných, při prvním importu začátek pro DPH. */
-function InvoicePreview(props: { data: CashflowData; file: InvoiceFile; added: number; updated: number; vatFrom: string; onVatFrom: (date: string) => void; today: Date }) {
-  const { data, file, added, updated, today } = props
+function InvoicePreview(props: { data: CashflowData; file: InvoiceFile; added: number; updated: number; vatFrom: string; onVatFrom: (date: string) => void }) {
+  const { data, file, added, updated } = props
   const latest = [...file.invoices].sort((a, b) => b.issuedOn.localeCompare(a.issuedOn)).slice(0, 3)
   const counts = [added > 0 && plural(added, NEW_INVOICES), updated > 0 && `${updated} ${pluralForm(updated, CHANGED_INVOICES)}`].filter(Boolean)
   return (
@@ -361,7 +362,7 @@ function InvoicePreview(props: { data: CashflowData; file: InvoiceFile; added: n
       {file.skipped > 0 && <p className="hint">Zálohové faktury se přeskočí ({file.skipped}), daňový doklad k nim vzniká až po zaplacení.</p>}
       {!data.settings.vatReserveFrom && (
         <Field label="DPH do rezervy přičíst z faktur s DUZP od" hint="DPH ze starších faktur beru jako zaplacené. Volí se jen při prvním importu.">
-          <input type="date" className="input" value={props.vatFrom} onChange={(e) => props.onVatFrom(e.target.value)} />
+          <DateInput value={props.vatFrom} onChange={props.onVatFrom} />
         </Field>
       )}
       <div className="list">
@@ -369,7 +370,7 @@ function InvoicePreview(props: { data: CashflowData; file: InvoiceFile; added: n
           <Row
             key={i.id}
             title={`Faktura ${i.number}`}
-            sub={[i.client, formatDate(toDate(i.issuedOn), today), STATUS_LABEL[i.status]].filter(Boolean).join(' · ')}
+            sub={[i.client, formatDate(toDate(i.issuedOn)), STATUS_LABEL[i.status]].filter(Boolean).join(' · ')}
             value={formatMoney(i.total, i.currency)}
             valueClass={i.status === 'stornovano' ? 'muted' : ''}
           />
@@ -430,7 +431,7 @@ function CashStep({ data, commit, today }: { data: CashflowData; commit: Commit;
     )
   }
 
-  const last = account?.updatedAt ? `Naposledy ${formatCzkValue(account.balance)} (${formatIsoDate(account.updatedAt.slice(0, 10), today)}).` : undefined
+  const last = account?.updatedAt ? `Naposledy ${formatCzkValue(account.balance)} (${formatIsoDate(account.updatedAt.slice(0, 10))}).` : undefined
   return (
     <section className="card stack">
       <h2>Hotovost</h2>
@@ -450,7 +451,7 @@ function CashStep({ data, commit, today }: { data: CashflowData; commit: Commit;
 }
 
 /** Co už je naimportované – ať je vidět, za jaké období a účty data jsou. */
-function ImportedSummary({ data, today }: { data: CashflowData; today: Date }) {
+function ImportedSummary({ data }: { data: CashflowData }) {
   const summary = importedSummary(data)
   if (summary.length === 0) return null
   return (
@@ -461,7 +462,7 @@ function ImportedSummary({ data, today }: { data: CashflowData; today: Date }) {
           <Row
             key={s.account.id}
             title={s.account.name}
-            sub={`${plural(s.count, PAYMENTS)} · poslední ${formatDate(toDate(s.last), today)}`}
+            sub={`${plural(s.count, PAYMENTS)} · poslední ${formatDate(toDate(s.last))}`}
             value={s.unsorted > 0 ? `${s.unsorted} k roztřídění` : 'roztříděno'}
             valueClass={s.unsorted > 0 ? 'warn' : 'plus'}
           />

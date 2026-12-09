@@ -85,7 +85,7 @@ export function Overview({ data, view, onViewChange, canEdit, commit, onOpenImpo
 
       {view !== 'osobni' && <WaitingCard data={data} today={today} />}
 
-      <ImportCard data={data} today={today} onOpenImport={onOpenImport} />
+      <ImportCard data={data} onOpenImport={onOpenImport} />
 
       <button type="button" className="btn btn-primary" onClick={() => setPanel({ type: 'calc' })}>
         Můžu si to dovolit?
@@ -138,7 +138,7 @@ function ManualEntries(props: { data: CashflowData; view: View; today: Date; can
             <Row
               key={t.id}
               title={findCategory(data.categories, t.category ?? '')?.name ?? t.category ?? 'Bez kategorie'}
-              sub={[Number.isNaN(date.getTime()) ? t.date : formatDate(date, today), t.message].filter(Boolean).join(' · ')}
+              sub={[Number.isNaN(date.getTime()) ? t.date : formatDate(date), t.message].filter(Boolean).join(' · ')}
               value={formatCzk(t.amount)}
               valueClass={signClass(t.amount)}
               valueSub={canEdit ? <ConfirmButton small onConfirm={() => remove(t.id)} /> : undefined}
@@ -165,7 +165,7 @@ function CashflowNote({ basis, today }: { basis: Basis; today: Date }) {
     const missing = basis.missingMonth ? `Nahraj výpis za ${formatMonth(basis.missingMonth, today)}, ať tu je skutečnost.` : 'Skutečnost doplní import z banky.'
     return <p className="hint">Plán z pravidelných plateb. {missing}</p>
   }
-  const range = [basis.partialFrom && `od ${formatIsoDate(basis.partialFrom, today)}`, basis.partialTo && `do ${formatIsoDate(basis.partialTo, today)}`].filter(Boolean).join(' ')
+  const range = [basis.partialFrom && `od ${formatIsoDate(basis.partialFrom)}`, basis.partialTo && `do ${formatIsoDate(basis.partialTo)}`].filter(Boolean).join(' ')
   return (
     <>
       <p className="hint">Skutečnost z výpisu.{range && ` Za tento měsíc ho máš jen ${range}`}</p>
@@ -180,7 +180,7 @@ function CashflowNote({ basis, today }: { basis: Basis; today: Date }) {
 const INVOICES: [string, string, string] = ['faktura', 'faktury', 'faktur']
 // „splatnost 24. 11.“ se nerozdělí na dva řádky.
 const NBSP = String.fromCharCode(0xa0)
-const dueText = (iso: string, today: Date) => `splatnost ${formatIsoDate(iso, today)}`.replaceAll(' ', NBSP)
+const dueText = (iso: string) => `splatnost ${formatIsoDate(iso)}`.replaceAll(' ', NBSP)
 
 /** Čeká na zaplacení (SPEC.md, sekce 5.1): nezaplacené vystavené faktury, po splatnosti oranžově. */
 function WaitingCard({ data, today }: { data: CashflowData; today: Date }) {
@@ -200,7 +200,7 @@ function WaitingCard({ data, today }: { data: CashflowData; today: Date }) {
               <Row
                 key={i.id}
                 title={`Faktura ${i.number}`}
-                sub={`${i.client ? `${i.client} · ` : ''}${dueText(i.dueOn, today)}`}
+                sub={`${i.client ? `${i.client} · ` : ''}${dueText(i.dueOn)}`}
                 value={formatMoney(i.total, i.currency)}
                 valueClass={late.has(i.id) ? 'warn' : ''}
                 valueSub={late.has(i.id) ? <span className="warn">po splatnosti</span> : undefined}
@@ -220,7 +220,7 @@ function WaitingCard({ data, today }: { data: CashflowData; today: Date }) {
 }
 
 /** Karta posledního importu (SPEC.md, sekce 5.1): kolik plateb, kolik se zařadilo samo, kolik čeká. */
-function ImportCard({ data, today, onOpenImport }: { data: CashflowData; today: Date; onOpenImport: () => void }) {
+function ImportCard({ data, onOpenImport }: { data: CashflowData; onOpenImport: () => void }) {
   const status = importStatus(data)
   if (!status) return null
   const { last } = status
@@ -229,11 +229,11 @@ function ImportCard({ data, today, onOpenImport }: { data: CashflowData; today: 
       <p className="label">Poslední import</p>
       {last && (
         <p>
-          {formatIsoDate(last.date, today)}: {last.added === 0 ? 'nic nového' : plural(last.added, NEW_PAYMENTS)}
+          {formatIsoDate(last.date)}: {last.added === 0 ? 'nic nového' : plural(last.added, NEW_PAYMENTS)}
           {last.added > 0 && `, z toho ${last.sorted} ${pluralForm(last.sorted, ['se roztřídila sama', 'se roztřídily samy', 'se roztřídilo samo'])}`}.
         </p>
       )}
-      <p className="hint">Výpis sahá do {formatIsoDate(status.to, today)}</p>
+      <p className="hint">Výpis sahá do {formatIsoDate(status.to)}</p>
       {status.unsorted > 0 ? (
         <>
           <p className="warn">{plural(status.unsorted, WAITING)} na roztřídění.</p>

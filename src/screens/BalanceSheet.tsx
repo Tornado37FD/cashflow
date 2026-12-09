@@ -183,7 +183,7 @@ function growthSub(a: Asset): string | undefined {
 
 // „splatnost 24. 11.“ se nerozdělí na dva řádky.
 const NBSP = String.fromCharCode(0xa0)
-const dueText = (iso: string, today: Date) => `splatnost ${formatIsoDate(iso, today)}`.replaceAll(' ', NBSP)
+const dueText = (iso: string) => `splatnost ${formatIsoDate(iso)}`.replaceAll(' ', NBSP)
 
 /** Pohledávky = nezaplacené vystavené faktury (SPEC.md, sekce 5.3). */
 function Receivables({ data, today }: { data: CashflowData; today: Date }) {
@@ -197,7 +197,7 @@ function Receivables({ data, today }: { data: CashflowData; today: Date }) {
           <Row
             key={i.id}
             title={`Faktura ${i.number}`}
-            sub={`${i.client ? `${i.client} · ` : ''}${dueText(i.dueOn, today)}${late.has(i.id) ? ' · po splatnosti' : ''}`}
+            sub={`${i.client ? `${i.client} · ` : ''}${dueText(i.dueOn)}${late.has(i.id) ? ' · po splatnosti' : ''}`}
             value={formatMoney(i.total, i.currency)}
             valueClass={late.has(i.id) ? 'warn' : ''}
           />
@@ -252,7 +252,7 @@ function AccountingView({ data, canEdit, edit, add }: ViewProps) {
                   <Row
                     key={currency}
                     title={rate === null ? currency : `1 ${currency} = ${formatRate(rate)} Kč`}
-                    sub={rate === null ? 'Chybí kurz, bez něj se částky v této měně nezapočítají.' : entry ? `zadáno ${formatIsoDate(entry.date, today)}` : undefined}
+                    sub={rate === null ? 'Chybí kurz, bez něj se částky v této měně nezapočítají.' : entry ? `zadáno ${formatIsoDate(entry.date)}` : undefined}
                     value={canEdit ? (rate === null ? 'Zadat' : 'Změnit') : undefined}
                     valueClass={rate === null ? 'warn' : 'muted'}
                     onClick={edit({ type: 'rate', currency })}

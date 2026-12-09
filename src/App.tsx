@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import type { AccountInfo } from '@azure/msal-browser'
 import { initAuth, login, logout } from './auth/auth.ts'
 import type { View } from './core/calc.ts'
+import { formatDate } from './core/format.ts'
 import { syncInvoices } from './core/invoices.ts'
 import type { CashflowData } from './core/schema.ts'
 import { ConflictError } from './data/onedrive.ts'
@@ -17,7 +18,8 @@ import { Sheet } from './screens/ui.tsx'
 
 type AuthState = { status: 'loading' } | { status: 'signedOut'; error?: string } | { status: 'signedIn'; account: AccountInfo }
 
-const dateTime = new Intl.DateTimeFormat('cs-CZ', { dateStyle: 'medium', timeStyle: 'short' })
+const time = new Intl.DateTimeFormat('cs-CZ', { hour: '2-digit', minute: '2-digit' })
+const dateTime = { format: (d: Date) => `${formatDate(d)} ${time.format(d)}` }
 
 const TITLES: Record<Tab, string> = { prehled: 'Cashflow', rozvaha: 'Rozvaha', subskripce: 'Pravidelné platby', import: 'Import' }
 

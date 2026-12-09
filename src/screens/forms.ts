@@ -1,5 +1,5 @@
 // Popisky a kontrola políček pro formuláře.
-import { parseAmount } from '../core/format.ts'
+import { parseAmount, parseInputDate } from '../core/format.ts'
 import type { Account, Asset, Category, Recurring, Scope } from '../core/schema.ts'
 import type { Option } from './ui.tsx'
 
@@ -59,6 +59,18 @@ export const KIND_TITLES: Record<Category['kind'], string> = {
   prijem: 'Příjmy',
   prevod: 'Převody a investice',
   rezerva: 'Platí se z rezerv',
+}
+
+/** Datum z políčka dd/mm/rrrr → 'RRRR-MM-DD', jinak srozumitelná chyba. */
+export function requireDate(text: string, label: string): string {
+  const iso = parseInputDate(text)
+  if (!iso) throw new Error(`${label}: zadej datum ve tvaru dd/mm/rrrr, třeba 09/12/2026.`)
+  return iso
+}
+
+/** Prázdné políčko = datum není (undefined). */
+export function optionalDate(text: string, label: string): string | undefined {
+  return text.trim() === '' ? undefined : requireDate(text, label)
 }
 
 export function requireName(name: string): string {
