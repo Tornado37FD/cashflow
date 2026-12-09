@@ -1,10 +1,11 @@
 import { useState } from 'react'
-import { findCategory, overview, type Basis, type View } from '../core/calc.ts'
+import { findCategory, inView, overview, type Basis, type View } from '../core/calc.ts'
 import { isoDate, manualEntries, removeItem } from '../core/edit.ts'
 import { formatCzk, formatCzkValue, formatDate, formatIsoDate, formatMoney, formatMonth, formatMonths, formatPercent, plural, pluralForm } from '../core/format.ts'
 import { cashflowHistory } from '../core/history.ts'
 import { importStatus } from '../core/importer.ts'
 import { receivables } from '../core/receivables.ts'
+import { importDue, upcomingRenewals } from '../core/reminders.ts'
 import type { CashflowData } from '../core/schema.ts'
 import { Calculator } from './Calculator.tsx'
 import { MonthChart } from './MonthChart.tsx'
@@ -30,6 +31,8 @@ export function Overview({ data, view, onViewChange, canEdit, commit, onOpenImpo
   return (
     <>
       <Segmented label="Pohled" options={VIEWS} value={view} onChange={onViewChange} />
+
+      <Reminders data={data} view={view} today={today} onOpenImport={onOpenImport} />
 
       <section className="card stack">
         <p className="label">{basis.kind === 'vypis' ? `Volné cashflow za ${formatMonth(basis.month, today)}` : 'Volné cashflow za měsíc'}</p>
@@ -241,6 +244,33 @@ function WaitingCard({ data, today }: { data: CashflowData; today: Date }) {
           <p className="hint">Do volných peněz se počítá, až peníze přijdou. Do čistého jmění už teď.</p>
         </>
       )}
+    </section>
+  )
+}
+
+const inDays = (days: number) => (days === 0 ? 'dnes' : days === 1 ? 'zítra' : `za ${plural(days, ['den', 'dny', 'dní'])}`)
+
+/** Připomínky (core/reminders.ts): stáhnout výpisy na začátku měsíce a blížící se obnova roční subskripce. */
+function Reminders({ data, view, today, onOpenImport }: { data: CashflowData; view: View; today: Date; onOpenImport: () => void }) {
+  const importNow = importDue(data, today)
+  const renewals = upcomingRenewals(data, today).filter((r) => inView(view, r.item.scope))
+  if (!importNow && renewals.length === 0) return null
+  return (
+    <section className="card stack">
+      <p className="label">Připomínky</p>
+      {importNow && (
+        <>
+          <p>Nový měsíc: stáhni CSV z Air Bank a z Fakturoidu export faktur a nákladů.</p>
+          <button type="button" className="btn btn-ghost" onClick={onOpenImport}>
+            Na import
+          </button>
+        </>
+      )}
+      {renewals.map((r) => (
+        <p key={r.item.id}>
+          Obnova předplatného {r.item.name} {inDays(r.days)} ({formatDate(r.date)}): <span className="num">{formatCzkValue(Math.abs(r.item.amount))}</span>. Ještě ho chceš?
+        </p>
+      ))}
     </section>
   )
 }
