@@ -123,7 +123,7 @@ const transaction = z.looseObject({
   source: z.enum(['airbank-csv', 'rucne', 'hotovost-dorovnani']),
   importFile: z.string().optional(),
   variableSymbol: z.string().optional(),
-  vatReserved: z.number().optional(), // platba DPH: kolik už snížila rezervu DPH (core/invoices.ts)
+  vatReserved: z.number().optional(), // jen ze starší verze: kolik platba DPH snížila rezervu (core/invoices.ts ho smaže)
 })
 
 // Vystavená faktura (SPEC.md, sekce 6 – Vystavené faktury z Fakturoidu). Aplikace faktury nevystavuje, jen eviduje.

@@ -111,12 +111,31 @@ describe('rezerva DPH k odvodu', () => {
     expect(vatReserveOf(syncVatReserve(cancelled))?.amount).toBe(3000)
   })
 
-  it('platba DPH z výpisu rezervu sníží od dalšího měsíce, vrácení do fronty ji vrátí', () => {
-    const payments = [pay('dph-11', '2026-11-25', -1500, { category: 'dph', type: 'vydaj' }), pay('dph-12', '2026-12-24', -2100, { category: 'dph', type: 'vydaj' })]
-    const data = syncVatReserve({ ...imported('2026-11-01'), transactions: payments })
-    expect(vatReserveOf(data)?.amount).toBe(3000 + 2100 - 2100) // listopadová platba je ještě za říjen
-    const undone = { ...data, transactions: data.transactions.map((t) => (t.id === 'dph-12' ? { ...t, category: undefined } : t)) }
-    expect(vatReserveOf(syncVatReserve(undone))?.amount).toBe(3000 + 2100)
+  it('platba DPH vyrovná faktury s DUZP před svým měsícem, i s odpočtem z nákladů', () => {
+    // Listopadová faktura (DPH 2100) a prosincová (DPH 420). Za listopad se platí jen 1500,
+    // protože 600 je odpočet DPH z nákladů.
+    const december: Invoice = { ...byNumber(imported(), '2026101'), id: 'fakturoid:2026102', number: '2026102', taxableDate: '2026-12-05', vat: 420 }
+    const start = { ...imported('2026-11-01'), invoices: [...imported('2026-11-01').invoices, december] }
+    const payments = [pay('dph-10', '2026-11-25', -900, { category: 'dph', type: 'vydaj' }), pay('dph-11', '2026-12-24', -1500, { category: 'dph', type: 'vydaj' })]
+    const data = syncVatReserve({ ...start, transactions: payments })
+    // Platba v listopadu je ještě za říjen (ten je před začátkem), prosincová vyrovná listopad.
+    expect(vatReserveOf(data)?.amount).toBe(3000 + 420)
+    expect(syncVatReserve(data)).toBe(data)
+    // Bez platby za listopad je jeho DPH zpátky v rezervě.
+    const undone = { ...data, transactions: data.transactions.map((t) => (t.id === 'dph-11' ? { ...t, category: undefined } : t)) }
+    expect(vatReserveOf(syncVatReserve(undone))?.amount).toBe(3000 + 2100 + 420)
+  })
+
+  it('starší značku u platby DPH vrátí a smaže', () => {
+    const old = syncVatReserve(imported('2026-11-01')) // rezerva 5100
+    const migrated = {
+      ...old,
+      reserves: old.reserves.map((r) => ({ ...r, amount: r.amount - 1500 })), // stará verze odečetla zaplacenou částku
+      transactions: [pay('dph-11', '2026-12-24', -1500, { category: 'dph', type: 'vydaj', vatReserved: -1500 })],
+    }
+    const data = syncVatReserve(migrated)
+    expect(vatReserveOf(data)?.amount).toBe(3000)
+    expect(data.transactions[0].vatReserved).toBeUndefined()
   })
 
   it('chybějící rezervu založí', () => {

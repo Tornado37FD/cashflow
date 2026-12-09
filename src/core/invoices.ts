@@ -1,12 +1,11 @@
 // Vystavené faktury (SPEC.md, sekce 6 – Vystavené faktury z Fakturoidu): import z exportu,
 // párování s příchozími platbami a DPH do rezervy „DPH k odvodu“ podle DUZP. Čisté funkce bez UI.
 //
-// syncInvoices se volá při každém uložení dat (App.tsx). Je idempotentní: u faktury i u platby
-// DPH si pamatuje, kolik už rezervu změnila (vatReserved), a dorovná jen rozdíl. Tak sedí i
-// opakovaný import, storno faktury nebo vrácení platby do fronty k roztřídění.
+// syncInvoices se volá při každém uložení dat (App.tsx). Je idempotentní: u faktury si pamatuje,
+// kolik DPH z ní je v rezervě (vatReserved), a dorovná jen rozdíl. Tak sedí i opakovaný import,
+// storno faktury nebo vrácení platby DPH do fronty k roztřídění.
 import { findCategory, shiftMonth } from './calc.ts'
 import { newId } from './edit.ts'
-import { rateOf } from './rates.ts'
 import { invoiceCzk } from './receivables.ts'
 import type { CashflowData, Invoice, Reserve, Transaction } from './schema.ts'
 import { categorize, normalize } from './sorting.ts'
@@ -124,32 +123,49 @@ export function vatReserveOf(data: CashflowData): Reserve | undefined {
 }
 
 /**
- * Rezerva „DPH k odvodu“: + DPH z faktur s DUZP od settings.vatReserveFrom (bez stornovaných),
- * − platby DPH finančnímu úřadu z výpisu od následujícího měsíce (DPH za měsíc se platí až v dalším).
- * Když rezerva chybí, založí se.
+ * Od kdy DPH ještě není zaplacené: 1. den měsíce poslední platby DPH z výpisu ('' = žádná platba).
+ * DPH za měsíc i za čtvrtletí se platí do 25. dne následujícího měsíce, takže platba v prosinci
+ * vyrovná všechno s DUZP do konce listopadu. (Zaplatí-li se až po termínu v dalším měsíci,
+ * vyrovná omylem i ten.)
+ */
+export function vatSettledBefore(data: CashflowData): string {
+  const vatCategory = findCategory(data.categories, 'dph')?.id ?? 'dph'
+  let latest = ''
+  for (const t of data.transactions) {
+    if (t.source !== 'airbank-csv' || t.category !== vatCategory || t.amount === 0) continue
+    const start = `${t.date.slice(0, 7)}-01`
+    if (start > latest) latest = start
+  }
+  return latest
+}
+
+/**
+ * Rezerva „DPH k odvodu“ = DPH z faktur s DUZP od settings.vatReserveFrom (bez stornovaných),
+ * které ještě nevyrovnala platba DPH (vatSettledBefore). Platba DPH z rezervy odečte celé DPH
+ * vyrovnaných faktur, ne zaplacenou částku: ta je menší o odpočet DPH z nákladů, a ten se tak
+ * vrátí do volných peněz. Ručně zadaná část rezervy zůstane. Když rezerva chybí, založí se.
  */
 export function syncVatReserve(data: CashflowData, makeId: (prefix: string) => string = newId): CashflowData {
   const from = data.settings.vatReserveFrom
   if (!from) return data
-  const paymentsFrom = `${shiftMonth(from.slice(0, 7), 1)}-01`
-  const vatCategory = findCategory(data.categories, 'dph')?.id ?? 'dph'
+  const settledBefore = vatSettledBefore(data)
   let delta = 0
   let changed = false
 
   const invoices = data.invoices.map((i) => {
-    const target = i.status !== 'stornovano' && i.taxableDate >= from ? round2(invoiceCzk(data, i, i.vat)) : 0
+    const open = i.status !== 'stornovano' && i.taxableDate >= from && i.taxableDate >= settledBefore
+    const target = open ? round2(invoiceCzk(data, i, i.vat)) : 0
     if (target === (i.vatReserved ?? 0)) return i
     delta += target - (i.vatReserved ?? 0)
     changed = true
     return { ...i, vatReserved: target }
   })
+  // Dřívější verze odečítala z rezervy zaplacenou částku (vatReserved u platby). Vrátit a smazat.
   const transactions = data.transactions.map((t) => {
-    const paid = t.source === 'airbank-csv' && t.category === vatCategory && t.amount < 0 && t.date >= paymentsFrom
-    const target = paid ? round2(t.amount * (rateOf(data, t.currency) ?? 0)) : 0
-    if (target === (t.vatReserved ?? 0)) return t
-    delta += target - (t.vatReserved ?? 0)
+    if (!t.vatReserved) return t
+    delta -= t.vatReserved
     changed = true
-    return { ...t, vatReserved: target }
+    return { ...t, vatReserved: undefined }
   })
   if (!changed) return data
 
