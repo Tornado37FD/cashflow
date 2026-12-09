@@ -26,6 +26,7 @@ describe('parseCashflowData', () => {
     if (!result.ok) return
     expect(result.data.accounts).toEqual([])
     expect(result.data.budgets).toEqual({})
+    expect(result.data.invoices).toEqual([])
     expect(result.data.settings).toMatchObject({ baseCurrency: 'CZK', assumedReturn: 0.07, vatRate: 0.21, vatPayer: true })
   })
 
@@ -101,5 +102,40 @@ describe('účty', () => {
     const input = { ...withAccount, accounts: [{ ...withAccount.accounts[0], kind: 'investicni', accountNumber: '123456789/3030' }] }
     const result = parseCashflowData(JSON.stringify(input))
     expect(result.ok && result.data.accounts[0]).toMatchObject({ kind: 'investicni', accountNumber: '123456789/3030' })
+  })
+})
+
+describe('faktury', () => {
+  // Fiktivní faktura.
+  const invoice = {
+    id: 'fakturoid:2026-0042',
+    number: '2026-0042',
+    variableSymbol: '20260042',
+    client: 'Fiktivní odběratel s.r.o.',
+    issuedOn: '2026-11-30',
+    taxableDate: '2026-11-30',
+    dueOn: '2026-12-14',
+    subtotal: 100000,
+    vat: 21000,
+    total: 121000,
+    currency: 'CZK',
+    status: 'ceka',
+    paidOn: null,
+    source: 'fakturoid-csv',
+  }
+
+  it('načte vystavenou fakturu a zachová ji při uložení', () => {
+    const result = parseCashflowData(JSON.stringify({ version: 1, invoices: [invoice] }))
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.data.invoices).toEqual([invoice])
+    expect(JSON.parse(serializeCashflowData(result.data)).invoices).toEqual([invoice])
+  })
+
+  it('neznámý stav faktury ohlásí s místem v souboru', () => {
+    const result = parseCashflowData(JSON.stringify({ version: 1, invoices: [{ ...invoice, status: 'zaplatit' }] }))
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect(result.errors[0]).toMatch(/^Faktury › položka 1 › status:/)
   })
 })

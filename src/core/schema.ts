@@ -120,6 +120,25 @@ const transaction = z.looseObject({
   importFile: z.string().optional(),
 })
 
+// Vystavená faktura (SPEC.md, sekce 6 – Vystavené faktury z Fakturoidu). Aplikace faktury nevystavuje, jen eviduje.
+const invoice = z.looseObject({
+  id: z.string(), // např. "fakturoid:<číslo faktury>"
+  number: z.string(),
+  variableSymbol: z.string().optional(),
+  client: z.string(),
+  issuedOn: z.string(), // datum vystavení
+  taxableDate: z.string(), // DUZP
+  dueOn: z.string(), // splatnost
+  subtotal: z.number(), // bez DPH
+  vat: z.number(),
+  total: z.number(),
+  currency: z.string(),
+  status: z.enum(['ceka', 'zaplaceno', 'stornovano']), // „po splatnosti“ se dopočítá z dueOn
+  paidOn: z.string().nullable().optional(),
+  paymentTransactionId: z.string().nullable().optional(),
+  source: z.enum(['fakturoid-csv', 'rucne']),
+})
+
 const snapshot = z.looseObject({
   month: z.string(),
   netWorth: z.number(),
@@ -142,6 +161,7 @@ export const cashflowDataSchema = z.looseObject({
   budgets: z.record(z.string(), z.number()).default({}),
   rules: z.array(rule).default([]),
   transactions: z.array(transaction).default([]),
+  invoices: z.array(invoice).default([]),
   snapshots: z.array(snapshot).default([]),
   // Poslední import pro kartu na Přehledu (SPEC.md, sekce 5.1): kdy, kolik nových plateb, kolik se zařadilo samo.
   lastImport: z.looseObject({ date: z.string(), added: z.number(), sorted: z.number() }).optional(),
@@ -159,6 +179,7 @@ export type Recurring = z.infer<typeof recurring>
 export type Category = z.infer<typeof category>
 export type Rule = z.infer<typeof rule>
 export type Transaction = z.infer<typeof transaction>
+export type Invoice = z.infer<typeof invoice>
 export type Snapshot = z.infer<typeof snapshot>
 
 export type ParseResult = { ok: true; data: CashflowData } | { ok: false; errors: string[] }
@@ -176,6 +197,7 @@ const SECTION_NAMES: Record<string, string> = {
   budgets: 'Rozpočty',
   rules: 'Pravidla',
   transactions: 'Transakce',
+  invoices: 'Faktury',
   snapshots: 'Snímky',
 }
 
