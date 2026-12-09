@@ -143,6 +143,8 @@ export const cashflowDataSchema = z.looseObject({
   rules: z.array(rule).default([]),
   transactions: z.array(transaction).default([]),
   snapshots: z.array(snapshot).default([]),
+  // Poslední import pro kartu na Přehledu (SPEC.md, sekce 5.1): kdy, kolik nových plateb, kolik se zařadilo samo.
+  lastImport: z.looseObject({ date: z.string(), added: z.number(), sorted: z.number() }).optional(),
 })
 
 export type CashflowData = z.infer<typeof cashflowDataSchema>

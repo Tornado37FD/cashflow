@@ -4,7 +4,7 @@
 // v datech jsou, výběry z bankomatu rovnou zařadit do Hotovosti (sekce 7) a zbytek roztřídit
 // podle převodů a pravidel (sorting.ts). Co se nezařadí samo, čeká ve frontě k roztřídění.
 import { sameAccountNumber, type BankFilePart, type BankRow } from './airbank.ts'
-import { findCategory } from './calc.ts'
+import { findCategory, importRange } from './calc.ts'
 import { autoSort } from './sorting.ts'
 import type { Account, CashflowData, Transaction } from './schema.ts'
 
@@ -109,9 +109,9 @@ export type ImportResult = {
 
 /**
  * Uloží platby ze všech vybraných souborů. Účtu bez čísla doplní číslo ze souboru
- * (SPEC.md, sekce 8: čísla účtů se doplní při prvním importu).
+ * (SPEC.md, sekce 8: čísla účtů se doplní při prvním importu). `date` = den importu ('RRRR-MM-DD').
  */
-export function applyImport(data: CashflowData, items: ImportItem[]): ImportResult {
+export function applyImport(data: CashflowData, items: ImportItem[], date: string): ImportResult {
   const seen = new Set<string>()
   const added: Transaction[] = []
   let duplicates = 0
@@ -128,12 +128,26 @@ export function applyImport(data: CashflowData, items: ImportItem[]): ImportResu
   // Třídí se až s doplněnými čísly účtů, ať se poznají převody i mezi právě nahranými soubory.
   const { data: next } = autoSort({ ...data, accounts, transactions: [...data.transactions, ...added] })
   const addedIds = new Set(added.map((t) => t.id))
+  const sorted = next.transactions.filter((t) => addedIds.has(t.id) && t.category).length
   return {
-    data: next,
+    data: { ...next, lastImport: { date, added: added.length, sorted } },
     added: added.length,
-    sorted: next.transactions.filter((t) => addedIds.has(t.id) && t.category).length,
+    sorted,
     duplicates,
   }
+}
+
+export type ImportStatus = {
+  last?: CashflowData['lastImport'] // chybí u importů z dřívějška
+  to: string // datum nejnovější platby z výpisu
+  unsorted: number // čeká na roztřídění (všechny platby, ne jen z posledního importu)
+}
+
+/** Stav importu pro kartu na Přehledu, nebo null, když ještě nic naimportované není. */
+export function importStatus(data: CashflowData): ImportStatus | null {
+  const range = importRange(data)
+  if (!range) return null
+  return { last: data.lastImport, to: range.to, unsorted: data.transactions.filter((t) => !t.category).length }
 }
 
 export type ImportedAccount = { account: Account; count: number; last: string; unsorted: number }

@@ -1,8 +1,9 @@
 // Výpočty pro Přehled a kalkulačku (SPEC.md, sekce 4). Čisté funkce bez UI, všechno v Kč.
 //
-// Fáze 1 (dokud není import z banky): měsíční příjmy a výdaje se berou jen z aktivních
-// pravidelných plateb. Aktiva a závazky vstupují jen do čistého jmění a pasivního příjmu.
-// Účty v cizí měně se do součtů nezapočítávají (kurzy přijdou ve fázi 3).
+// Dokud není výpis z banky za poslední celý měsíc, berou se měsíční příjmy a výdaje z aktivních
+// pravidelných plateb (plán). Pak ze skutečných plateb (actualMonth, overview).
+// Aktiva a závazky vstupují jen do čistého jmění a pasivního příjmu.
+// Účty a platby v cizí měně se do součtů nezapočítávají (kurzy přijdou později).
 import type { Account, CashflowData, Category, Recurring, Scope } from './schema.ts'
 
 export type View = 'osobni' | 'firma' | 'vse'
@@ -82,11 +83,13 @@ export function passiveIncome(data: CashflowData, view: View): number {
     const category = findCategory(data.categories, r.category)
     if (category?.kind === 'prijem' && category.passive) total += monthlyAmount(r)
   }
-  // Aktiva nemají osobní/firma – patří k osobnímu pohledu.
-  if (view !== 'firma') {
-    for (const a of data.assets) if (a.group === 'nosi' && a.monthlyCashflow > 0) total += a.monthlyCashflow
-  }
-  return total
+  return total + carryingAssets(data, view)
+}
+
+/** Měsíční cashflow aktiv, která „nosí“. Aktiva nemají osobní/firma – patří k osobnímu pohledu. */
+function carryingAssets(data: CashflowData, view: View): number {
+  if (view === 'firma') return 0
+  return data.assets.reduce((total, a) => (a.group === 'nosi' && a.monthlyCashflow > 0 ? total + a.monthlyCashflow : total), 0)
 }
 
 const isCzk = (a: Account) => a.currency === 'CZK'
@@ -203,28 +206,164 @@ export function freeMoney(data: CashflowData, view: View, today: Date): FreeMone
   return { value: liquid - reserves - upcoming, liquid, reserves, upcoming }
 }
 
+// ---- Skutečnost z výpisu (F2) ----
+
+const pad2 = (n: number) => String(n).padStart(2, '0')
+const monthKey = (d: Date) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}`
+
+/** Měsíc 'RRRR-MM' posunutý o `n` měsíců. */
+export function shiftMonth(month: string, n: number): string {
+  const [year, m] = month.split('-').map(Number)
+  return monthKey(new Date(year, m - 1 + n, 1))
+}
+
+/** Poslední den měsíce jako 'RRRR-MM-DD'. */
+export function monthEnd(month: string): string {
+  const [year, m] = month.split('-').map(Number)
+  return `${month}-${pad2(new Date(year, m, 0).getDate())}`
+}
+
+/** Od kdy do kdy sahají platby z výpisu, nebo null, když ještě nic naimportované není. */
+export function importRange(data: CashflowData): { from: string; to: string } | null {
+  let from = ''
+  let to = ''
+  for (const t of data.transactions) {
+    if (t.source !== 'airbank-csv') continue
+    if (!from || t.date < from) from = t.date
+    if (t.date > to) to = t.date
+  }
+  return from ? { from, to } : null
+}
+
+export type ActualMonth = MonthlyCashflow & {
+  month: string
+  passive: number // příjmy v pasivních kategoriích
+  unsorted: number // započtené platby bez kategorie (podle znaménka)
+  foreign: number // nezapočtené platby v cizí měně
+}
+
+/**
+ * Skutečné cashflow za měsíc ('RRRR-MM') z plateb (SPEC.md, sekce 4).
+ *
+ * Počítají se platby z výpisu, dorovnání hotovosti a ruční zápisy z hotovosti. Ruční výdaj z účtu
+ * (z kalkulačky) ne: skutečná platba přijde s výpisem a počítala by se dvakrát.
+ * - Osobní: osobní příjmy + výběry z firmy (příchozí strana) − osobní výdaje.
+ * - Firma: firemní příjmy po odečtení obálek − firemní náklady. Výběr z firmy není náklad.
+ * - Vše: výběr z firmy se vyruší, firemní příjmy po obálkách + osobní příjmy − všechny výdaje.
+ * Převody, investice a platby z rezerv (DPH, daně) se nepočítají. Vratka ve výdajové kategorii výdaj sníží.
+ * Neroztříděná platba se počítá podle znaménka jako příjem nebo výdaj.
+ */
+export function actualMonth(data: CashflowData, view: View, month: string): ActualMonth {
+  const cashAccounts = new Set(data.accounts.filter((a) => a.kind === 'hotovost').map((a) => a.id))
+  const withdrawal = findCategory(data.categories, 'vyber-z-firmy')?.id
+  let incomePersonal = 0
+  let incomeBusiness = 0
+  let expenses = 0
+  let passive = 0
+  let unsorted = 0
+  let foreign = 0
+  for (const t of data.transactions) {
+    if (!t.date.startsWith(month) || !inView(view, t.scope)) continue
+    if (t.source === 'rucne' && !cashAccounts.has(t.accountId)) continue
+    if (t.currency !== 'CZK') {
+      foreign++
+      continue
+    }
+    const category = t.category ? findCategory(data.categories, t.category) : undefined
+    if (!t.category) unsorted++
+    const kind = category?.kind ?? t.type
+    if (kind === 'prijem') {
+      if (t.scope === 'firma') incomeBusiness += t.amount
+      else incomePersonal += t.amount
+      if (category?.passive) passive += t.amount
+    } else if (kind === 'vydaj') {
+      expenses -= t.amount
+    } else if (kind === 'prevod' && view === 'osobni' && withdrawal && category?.id === withdrawal && t.amount > 0) {
+      incomePersonal += t.amount
+    }
+  }
+  const income = incomePersonal + incomeBusiness
+  const envelopes = Math.max(incomeBusiness, 0) * envelopeShare(data)
+  return { month, income, envelopes, expenses, free: income - envelopes - expenses, passive, unsorted, foreign }
+}
+
+/** Z čeho Přehled počítá: plán z pravidelných plateb, nebo skutečnost z výpisu. */
+export type Basis =
+  | { kind: 'plan'; missingMonth?: string } // missingMonth = výpis už je, jen ne za poslední celý měsíc
+  | {
+      kind: 'vypis'
+      month: string // poslední celý měsíc
+      months: number // z kolika měsíců je průměr výdajů a pasivního příjmu (1–3)
+      partialFrom?: string // výpis za měsíc začíná až tímto dnem
+      partialTo?: string // výpis za měsíc končí už tímto dnem
+      unsorted: number
+      foreign: number
+    }
+
 export type Overview = {
   cashflow: MonthlyCashflow
   passive: number
+  expenses: number // průměrné měsíční výdaje: z výpisu za 3 měsíce, jinak plán
   freedom: number | null // podíl (1 = 100 %), null když nejsou výdaje
   netWorth: NetWorth
   freeMoney: FreeMoney
   reserveMonths: number | null
+  basis: Basis
 }
 
-/** Všechno pro Přehled najednou. Průměrné výdaje = plán z pravidelných plateb (transakce přijdou s importem). */
+const average = (values: number[]) => sum(values) / values.length
+
+/**
+ * Všechno pro Přehled najednou.
+ *
+ * Když výpis sahá do posledního celého měsíce: volné cashflow za ten měsíc, finanční svoboda
+ * a rezerva z průměru posledních 3 celých měsíců s výpisem. Měsíc, ve kterém výpis začíná
+ * až v průběhu, se do průměru nebere, pokud jsou i jiné. Jinak plán z pravidelných plateb.
+ */
 export function overview(data: CashflowData, view: View, today: Date): Overview {
-  const cashflow = plannedCashflow(data, view)
-  const passive = passiveIncome(data, view)
   const money = freeMoney(data, view, today)
-  const hasExpenses = cashflow.expenses > 0
+  const range = importRange(data)
+  const last = shiftMonth(monthKey(today), -1)
+  const covered = (m: string) => range !== null && range.from.slice(0, 7) <= m && m <= range.to.slice(0, 7)
+
+  let cashflow: MonthlyCashflow
+  let passive: number
+  let expenses: number
+  let basis: Basis
+  if (range && covered(last)) {
+    const candidates = [last, shiftMonth(last, -1), shiftMonth(last, -2)].filter(covered)
+    const whole = candidates.filter((m) => range.from <= `${m}-01`)
+    const months = (whole.length > 0 ? whole : candidates).map((m) => actualMonth(data, view, m))
+    const current = actualMonth(data, view, last)
+    cashflow = current
+    expenses = average(months.map((m) => m.expenses))
+    passive = average(months.map((m) => m.passive)) + carryingAssets(data, view)
+    basis = {
+      kind: 'vypis',
+      month: last,
+      months: months.length,
+      partialFrom: range.from > `${last}-01` ? range.from : undefined,
+      partialTo: range.to < monthEnd(last) ? range.to : undefined,
+      unsorted: current.unsorted,
+      foreign: current.foreign,
+    }
+  } else {
+    cashflow = plannedCashflow(data, view)
+    passive = passiveIncome(data, view)
+    expenses = cashflow.expenses
+    basis = range ? { kind: 'plan', missingMonth: last } : { kind: 'plan' }
+  }
+
+  const hasExpenses = expenses > 0
   return {
     cashflow,
     passive,
-    freedom: hasExpenses ? passive / cashflow.expenses : null,
+    expenses,
+    freedom: hasExpenses ? passive / expenses : null,
     netWorth: netWorth(data, view),
     freeMoney: money,
-    reserveMonths: hasExpenses ? money.value / cashflow.expenses : null,
+    reserveMonths: hasExpenses ? money.value / expenses : null,
+    basis,
   }
 }
 

@@ -1,7 +1,8 @@
 import { useState } from 'react'
-import { findCategory, overview, type View } from '../core/calc.ts'
+import { findCategory, overview, type Basis, type View } from '../core/calc.ts'
 import { isoDate, manualEntries, removeItem } from '../core/edit.ts'
-import { formatCzk, formatCzkValue, formatDate, formatMonths, formatPercent } from '../core/format.ts'
+import { formatCzk, formatCzkValue, formatDate, formatIsoDate, formatMonth, formatMonths, formatPercent, plural, pluralForm } from '../core/format.ts'
+import { importStatus } from '../core/importer.ts'
 import type { CashflowData } from '../core/schema.ts'
 import { Calculator } from './Calculator.tsx'
 import { QuickEntryForm, type QuickPrefill } from './QuickEntryForm.tsx'
@@ -9,16 +10,16 @@ import { RecurringForm, type RecurringPrefill } from './RecurringForm.tsx'
 import { ConfirmButton, Row, Segmented, type Commit } from './ui.tsx'
 import { VIEWS, signClass } from './views.ts'
 
-type Props = { data: CashflowData; view: View; onViewChange: (view: View) => void; canEdit: boolean; commit: Commit }
+type Props = { data: CashflowData; view: View; onViewChange: (view: View) => void; canEdit: boolean; commit: Commit; onOpenImport: () => void }
 
 type Panel = { type: 'calc' } | { type: 'recurring'; prefill: RecurringPrefill } | { type: 'quick'; prefill: QuickPrefill }
 
 // Přehled (SPEC.md, sekce 5.1). Čísla počítá core/calc.ts, tady se jen zobrazují.
-export function Overview({ data, view, onViewChange, canEdit, commit }: Props) {
+export function Overview({ data, view, onViewChange, canEdit, commit, onOpenImport }: Props) {
   const [today] = useState(() => new Date())
   const [panel, setPanel] = useState<Panel | null>(null)
   const o = overview(data, view, today)
-  const { cashflow, netWorth, freeMoney } = o
+  const { cashflow, netWorth, freeMoney, basis } = o
   const incomeNet = cashflow.income - cashflow.envelopes
   const barMax = Math.max(incomeNet, cashflow.expenses, 1)
   const close = () => setPanel(null)
@@ -28,7 +29,7 @@ export function Overview({ data, view, onViewChange, canEdit, commit }: Props) {
       <Segmented label="Pohled" options={VIEWS} value={view} onChange={onViewChange} />
 
       <section className="card stack">
-        <p className="label">Volné cashflow za měsíc</p>
+        <p className="label">{basis.kind === 'vypis' ? `Volné cashflow za ${formatMonth(basis.month, today)}` : 'Volné cashflow za měsíc'}</p>
         <p className={`big num ${signClass(cashflow.free)}`}>{formatCzk(cashflow.free)}</p>
         <div className="bars" aria-hidden="true">
           <div className="bar plus-bg" style={{ width: `${(Math.max(incomeNet, 0) / barMax) * 100}%` }} />
@@ -44,7 +45,7 @@ export function Overview({ data, view, onViewChange, canEdit, commit }: Props) {
             <dd className="minus">{formatCzk(-cashflow.expenses)}</dd>
           </div>
         </dl>
-        <p className="hint">Plán z pravidelných plateb. Skutečnost doplní import z banky.</p>
+        <CashflowNote basis={basis} today={today} />
       </section>
 
       <section className="card stack">
@@ -58,7 +59,8 @@ export function Overview({ data, view, onViewChange, canEdit, commit }: Props) {
               <div style={{ width: `${Math.min(o.freedom, 1) * 100}%` }} />
             </div>
             <p className="hint num">
-              Pasivní příjem {formatCzk(o.passive)} z výdajů {formatCzkValue(cashflow.expenses)} měsíčně.
+              Pasivní příjem {formatCzk(o.passive)} z výdajů {formatCzkValue(o.expenses)} měsíčně
+              {basis.kind === 'vypis' && basis.months > 1 ? ` (průměr za ${basis.months} měsíce)` : ''}.
               {o.freedom >= 1 ? ' Konec krysího závodu!' : ' 100 % = konec krysího závodu.'}
             </p>
           </>
@@ -80,11 +82,13 @@ export function Overview({ data, view, onViewChange, canEdit, commit }: Props) {
         </section>
       </div>
 
+      <ImportCard data={data} today={today} onOpenImport={onOpenImport} />
+
       <button type="button" className="btn btn-primary" onClick={() => setPanel({ type: 'calc' })}>
         Můžu si to dovolit?
       </button>
 
-      <ManualEntries data={data} view={view} today={today} canEdit={canEdit} commit={commit} />
+      <ManualEntries data={data} view={view} today={today} canEdit={canEdit} commit={commit} actual={basis.kind === 'vypis'} />
 
       {canEdit && (
         <button type="button" className="fab" aria-label="Rychlé zadání hotovosti" onClick={() => setPanel({ type: 'quick', prefill: { paidFrom: 'hotovost' } })}>
@@ -110,7 +114,8 @@ export function Overview({ data, view, onViewChange, canEdit, commit }: Props) {
 }
 
 /** Ručně zadané platby v tomto měsíci – ať je vidět, že se zápis povedl, a jde ho smazat. */
-function ManualEntries({ data, view, today, canEdit, commit }: { data: CashflowData; view: View; today: Date; canEdit: boolean; commit: Commit }) {
+function ManualEntries(props: { data: CashflowData; view: View; today: Date; canEdit: boolean; commit: Commit; actual: boolean }) {
+  const { data, view, today, canEdit, commit } = props
   const [error, setError] = useState<string | null>(null)
   const entries = manualEntries(data, isoDate(today).slice(0, 7), view)
   if (entries.length === 0) return null
@@ -139,7 +144,61 @@ function ManualEntries({ data, view, today, canEdit, commit }: { data: CashflowD
         })}
       </div>
       {error && <p className="warn">{error}</p>}
-      <p className="hint">Do čísel nahoře se ruční zápisy zatím nepočítají. Projeví se, až přibude import z banky.</p>
+      <p className="hint">
+        {props.actual
+          ? 'Zápisy z hotovosti se do skutečnosti počítají za svůj měsíc. Výdaj z účtu ne, ten přijde s výpisem z banky.'
+          : 'Do čísel nahoře se ruční zápisy zatím nepočítají. Projeví se, až přibude výpis z banky.'}
+      </p>
+    </section>
+  )
+}
+
+const NEW_PAYMENTS: [string, string, string] = ['nová platba', 'nové platby', 'nových plateb']
+const WAITING: [string, string, string] = ['platba čeká', 'platby čekají', 'plateb čeká']
+
+/** Odkud je volné cashflow: plán, nebo výpis (a co v něm chybí). */
+function CashflowNote({ basis, today }: { basis: Basis; today: Date }) {
+  if (basis.kind === 'plan') {
+    const missing = basis.missingMonth ? `Nahraj výpis za ${formatMonth(basis.missingMonth, today)}, ať tu je skutečnost.` : 'Skutečnost doplní import z banky.'
+    return <p className="hint">Plán z pravidelných plateb. {missing}</p>
+  }
+  const range = [basis.partialFrom && `od ${formatIsoDate(basis.partialFrom, today)}`, basis.partialTo && `do ${formatIsoDate(basis.partialTo, today)}`].filter(Boolean).join(' ')
+  return (
+    <>
+      <p className="hint">Skutečnost z výpisu.{range && ` Za tento měsíc ho máš jen ${range}`}</p>
+      {basis.unsorted > 0 && (
+        <p className="hint">Neroztříděné platby se zatím počítají podle znaménka jako příjem nebo výdaj.</p>
+      )}
+      {basis.foreign > 0 && <p className="hint">Bez plateb v cizí měně, kurzy přijdou později.</p>}
+    </>
+  )
+}
+
+/** Karta posledního importu (SPEC.md, sekce 5.1): kolik plateb, kolik se zařadilo samo, kolik čeká. */
+function ImportCard({ data, today, onOpenImport }: { data: CashflowData; today: Date; onOpenImport: () => void }) {
+  const status = importStatus(data)
+  if (!status) return null
+  const { last } = status
+  return (
+    <section className="card stack">
+      <p className="label">Poslední import</p>
+      {last && (
+        <p>
+          {formatIsoDate(last.date, today)}: {last.added === 0 ? 'nic nového' : plural(last.added, NEW_PAYMENTS)}
+          {last.added > 0 && `, z toho ${last.sorted} ${pluralForm(last.sorted, ['se roztřídila sama', 'se roztřídily samy', 'se roztřídilo samo'])}`}.
+        </p>
+      )}
+      <p className="hint">Výpis sahá do {formatIsoDate(status.to, today)}</p>
+      {status.unsorted > 0 ? (
+        <>
+          <p className="warn">{plural(status.unsorted, WAITING)} na roztřídění.</p>
+          <button type="button" className="btn btn-ghost" onClick={onOpenImport}>
+            Roztřídit
+          </button>
+        </>
+      ) : (
+        <p className="muted">Všechno je roztříděné.</p>
+      )}
     </section>
   )
 }

@@ -47,6 +47,11 @@ export default function App() {
     [save],
   )
 
+  const openTab = (next: Tab) => {
+    setTab(next)
+    window.scrollTo(0, 0)
+  }
+
   const ready = state.status === 'ready'
   const canEdit = ready && state.origin === 'onedrive'
   const mainClass = ['app', ready && 'with-nav', ready && tab === 'prehled' && canEdit && 'with-fab'].filter(Boolean).join(' ')
@@ -109,17 +114,13 @@ export default function App() {
               {state.cachedAt ? ` z ${dateTime.format(new Date(state.cachedAt))}` : ''}. Změny teď nejdou uložit.
             </p>
           )}
-          {tab === 'prehled' && <Overview data={state.data} view={view} onViewChange={setView} canEdit={canEdit} commit={commit} />}
+          {tab === 'prehled' && (
+            <Overview data={state.data} view={view} onViewChange={setView} canEdit={canEdit} commit={commit} onOpenImport={() => openTab('import')} />
+          )}
           {tab === 'rozvaha' && <BalanceSheet data={state.data} canEdit={canEdit} commit={commit} />}
           {tab === 'subskripce' && <RecurringScreen data={state.data} view={view} onViewChange={setView} canEdit={canEdit} commit={commit} />}
           {tab === 'import' && <ImportScreen data={state.data} canEdit={canEdit} commit={commit} />}
-          <BottomNav
-            tab={tab}
-            onChange={(next) => {
-              setTab(next)
-              window.scrollTo(0, 0)
-            }}
-          />
+          <BottomNav tab={tab} onChange={openTab} />
         </>
       )}
 

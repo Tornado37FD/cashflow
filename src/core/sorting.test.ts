@@ -176,7 +176,7 @@ describe('import s tříděním', () => {
     const own: Account = { ...PERSONAL, id: 'novy', accountNumber: undefined }
     const firm: Account = { ...FIRM, accountNumber: '1111111111/3030' }
     const d = cashflowDataSchema.parse({ version: 1, accounts: [own, firm], categories: STARTER_CATEGORIES })
-    const imported = applyImport(d, [{ part: result.parts[0], account: own }])
+    const imported = applyImport(d, [{ part: result.parts[0], account: own }], '2026-12-10')
     expect(imported).toMatchObject({ added: 4, sorted: 2 }) // výběr z firmy + bankomat
     expect(imported.data.transactions.find((t) => t.amount === 15000)).toMatchObject({ category: 'vyber-z-firmy', type: 'prevod', scope: 'osobni' })
   })

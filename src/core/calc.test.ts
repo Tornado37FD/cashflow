@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import {
+  actualMonth,
   envelopeShare,
   freeMoney,
   futureValue,
+  importRange,
+  monthEnd,
   monthlyAmount,
   netWorth,
   oneOffImpact,
@@ -12,8 +15,9 @@ import {
   priceWithoutVat,
   recurringImpact,
   remainingThisMonth,
+  shiftMonth,
 } from './calc.ts'
-import { cashflowDataSchema, type CashflowData, type Recurring } from './schema.ts'
+import { cashflowDataSchema, type CashflowData, type Recurring, type Scope, type Transaction } from './schema.ts'
 import { STARTER_CATEGORIES } from './starter.ts'
 
 // Fiktivní domácnost – žádná skutečná data.
@@ -182,8 +186,10 @@ describe('overview', () => {
   it('spočítá finanční svobodu a rezervu v měsících', () => {
     const o = overview(data, 'osobni', TODAY)
     const expenses = 20300 + unknownWeekly
+    expect(o.expenses).toBeCloseTo(expenses)
     expect(o.freedom).toBeCloseTo(1700 / expenses)
     expect(o.reserveMonths).toBeCloseTo(64300 / expenses)
+    expect(o.basis).toEqual({ kind: 'plan' })
   })
 
   it('bez výdajů nevrací nesmyslná procenta', () => {
@@ -250,5 +256,128 @@ describe('futureValue', () => {
 describe('priceWithoutVat', () => {
   it('odečte DPH ze ceny s DPH', () => {
     expect(priceWithoutVat(1210, 0.21)).toBeCloseTo(1000)
+  })
+})
+
+// ---- Skutečnost z výpisu ----
+
+const tx = (id: string, date: string, amount: number, accountId: string, scope: Scope, category?: string, extra: Partial<Transaction> = {}): Transaction => ({
+  id,
+  date,
+  amount,
+  currency: 'CZK',
+  accountId,
+  scope,
+  type: amount < 0 ? 'vydaj' : 'prijem',
+  source: 'airbank-csv',
+  ...(category ? { category } : {}),
+  ...extra,
+})
+
+const withTransactions = (transactions: Transaction[]): CashflowData => ({
+  ...data,
+  accounts: [
+    ...data.accounts,
+    { id: 'penezenka', name: 'Hotovost CZK', scope: 'osobni', kind: 'hotovost', currency: 'CZK', balance: 0, updatedAt: null },
+    { id: 'eur', name: 'EUR', scope: 'osobni', kind: 'bezny', currency: 'EUR', balance: 0, updatedAt: null },
+  ],
+  transactions,
+})
+
+// Listopad 2026 (poslední celý měsíc k 8. 12.), říjen celý, září od 12. 9., prosinec rozjetý.
+const NOVEMBER: Transaction[] = [
+  tx('faktura', '2026-11-05', 100000, 'firemni', 'firma', 'faktura'),
+  tx('vyber-firma', '2026-11-10', -30000, 'firemni', 'firma', 'vyber-z-firmy', { type: 'prevod' }),
+  tx('vyber-osobni', '2026-11-10', 30000, 'bezny', 'osobni', 'vyber-z-firmy', { type: 'prevod' }),
+  tx('najem', '2026-11-15', -20000, 'bezny', 'osobni', 'bydleni'),
+  tx('nakup', '2026-11-16', -1500, 'bezny', 'osobni', 'jidlo'),
+  tx('vratka', '2026-11-17', 300, 'bezny', 'osobni', 'jidlo', { type: 'vydaj' }),
+  tx('bankomat', '2026-11-18', -2000, 'bezny', 'osobni', 'hotovost'),
+  tx('investice', '2026-11-20', -5000, 'bezny', 'osobni', 'investice', { type: 'prevod' }),
+  tx('kino', '2026-11-21', -500, 'penezenka', 'osobni', 'zabava-a-sport', { source: 'rucne' }),
+  tx('kino-z-hotovosti', '2026-11-21', 500, 'penezenka', 'osobni', 'hotovost', { source: 'rucne', type: 'vydaj' }),
+  tx('z-kalkulacky', '2026-11-22', -9999, 'bezny', 'osobni', 'cestovani', { source: 'rucne' }),
+  tx('dph', '2026-11-25', -21000, 'firemni', 'firma', 'dph'),
+  tx('software', '2026-11-26', -1000, 'firemni', 'firma', 'naklady-firmy'),
+  tx('neroztridena', '2026-11-27', -400, 'bezny', 'osobni'),
+  tx('eur-platba', '2026-11-28', -10, 'eur', 'osobni', 'jidlo', { currency: 'EUR' }),
+  tx('uroky', '2026-11-30', 50, 'bezny', 'osobni', 'uroky-a-odmeny'),
+  tx('dorovnani', '2026-11-30', 200, 'penezenka', 'osobni', 'hotovost', { source: 'hotovost-dorovnani', type: 'vydaj' }),
+]
+const OTHER_MONTHS: Transaction[] = [
+  tx('zari', '2026-09-12', -5000, 'bezny', 'osobni', 'jidlo'),
+  tx('rijen-vyber', '2026-10-10', 30000, 'bezny', 'osobni', 'vyber-z-firmy', { type: 'prevod' }),
+  tx('rijen-najem', '2026-10-15', -10000, 'bezny', 'osobni', 'bydleni'),
+  tx('rijen-uroky', '2026-10-31', 40, 'bezny', 'osobni', 'uroky-a-odmeny'),
+  tx('prosinec', '2026-12-03', -700, 'bezny', 'osobni', 'jidlo'),
+]
+const actual = withTransactions([...OTHER_MONTHS, ...NOVEMBER])
+
+describe('měsíce', () => {
+  it('posun přes konec roku a poslední den měsíce', () => {
+    expect(shiftMonth('2026-11', 1)).toBe('2026-12')
+    expect(shiftMonth('2026-12', 1)).toBe('2027-01')
+    expect(shiftMonth('2026-01', -2)).toBe('2025-11')
+    expect(monthEnd('2026-11')).toBe('2026-11-30')
+    expect(monthEnd('2028-02')).toBe('2028-02-29')
+  })
+
+  it('rozsah výpisu jen z importovaných plateb', () => {
+    expect(importRange(actual)).toEqual({ from: '2026-09-12', to: '2026-12-03' })
+    expect(importRange(withTransactions([tx('r', '2026-11-01', -1, 'penezenka', 'osobni', 'jidlo', { source: 'rucne' })]))).toBeNull()
+  })
+})
+
+describe('actualMonth', () => {
+  it('osobní: výběr z firmy je příjem, vratka a přesun z hotovosti výdaj sníží', () => {
+    const m = actualMonth(actual, 'osobni', '2026-11')
+    expect(m.income).toBe(30050)
+    expect(m.envelopes).toBe(0)
+    // nájem 20000 + jídlo 1500 − 300 + bankomat 2000 + kino 500 − 500 + neroztříděná 400 − dorovnání 200
+    expect(m.expenses).toBe(23400)
+    expect(m.free).toBe(6650)
+    expect(m).toMatchObject({ month: '2026-11', passive: 50, unsorted: 1, foreign: 1 })
+  })
+
+  it('firma: faktura po obálkách − náklady, výběr z firmy ani DPH z rezervy nejsou náklad', () => {
+    const m = actualMonth(actual, 'firma', '2026-11')
+    expect(m).toMatchObject({ income: 100000, envelopes: 46000, expenses: 1000, free: 53000, passive: 0, unsorted: 0, foreign: 0 })
+  })
+
+  it('vše: výběr z firmy se vyruší', () => {
+    const m = actualMonth(actual, 'vse', '2026-11')
+    expect(m).toMatchObject({ income: 100050, envelopes: 46000, expenses: 24400, free: 29650 })
+  })
+
+  it('ruční výdaj z účtu (z kalkulačky) se nepočítá, přijde s výpisem', () => {
+    const fromCalculator = NOVEMBER.filter((t) => t.id === 'z-kalkulacky')
+    expect(actualMonth(withTransactions(fromCalculator), 'osobni', '2026-11').expenses).toBe(0)
+  })
+})
+
+describe('overview ze skutečnosti', () => {
+  it('cashflow za poslední celý měsíc, výdaje a pasivní příjem jako průměr celých měsíců', () => {
+    const o = overview(actual, 'osobni', TODAY)
+    expect(o.cashflow.free).toBe(6650)
+    // září začíná až 12. 9., do průměru se nebere: (listopad 23400 + říjen 10000) / 2
+    expect(o.expenses).toBe(16700)
+    expect(o.passive).toBe((50 + 40) / 2 + 1500)
+    expect(o.freedom).toBeCloseTo(1545 / 16700)
+    expect(o.reserveMonths).toBeCloseTo(64300 / 16700)
+    expect(o.basis).toEqual({ kind: 'vypis', month: '2026-11', months: 2, unsorted: 1, foreign: 1 })
+  })
+
+  it('výpis jen za část měsíce: průměr z něj a upozornění, odkud kam sahá', () => {
+    const partial = withTransactions([tx('a', '2026-11-05', -1000, 'bezny', 'osobni', 'jidlo'), tx('b', '2026-11-20', -500, 'bezny', 'osobni', 'jidlo')])
+    const o = overview(partial, 'osobni', TODAY)
+    expect(o.expenses).toBe(1500)
+    expect(o.basis).toEqual({ kind: 'vypis', month: '2026-11', months: 1, partialFrom: '2026-11-05', partialTo: '2026-11-20', unsorted: 0, foreign: 0 })
+  })
+
+  it('bez výpisu za poslední celý měsíc zůstává plán', () => {
+    const december = withTransactions([tx('a', '2026-12-03', -700, 'bezny', 'osobni', 'jidlo')])
+    const o = overview(december, 'osobni', TODAY)
+    expect(o.cashflow).toEqual(plannedCashflow(data, 'osobni'))
+    expect(o.basis).toEqual({ kind: 'plan', missingMonth: '2026-11' })
   })
 })

@@ -35,7 +35,7 @@ export function Calculator({ data, canEdit, onClose, onAddRecurring, onAddOneOff
 
   const recurring =
     amount !== null && mode !== 'jednorazove'
-      ? recurringImpact({ amount, period: mode, freeCashflow: free, passive: base.passive, expenses: base.cashflow.expenses })
+      ? recurringImpact({ amount, period: mode, freeCashflow: free, passive: base.passive, expenses: base.expenses })
       : null
   const oneOff = amount !== null && mode === 'jednorazove' ? oneOffImpact({ amount, freeCashflow: free, freeMoney: base.freeMoney.value }) : null
   const verdict = recurring?.verdict ?? oneOff?.verdict

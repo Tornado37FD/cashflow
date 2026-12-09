@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { amountToInput, formatAmount, formatCzk, formatCzkValue, formatDate, formatMoney, formatMonths, formatPercent, parseAmount, plural } from './format.ts'
+import { amountToInput, formatAmount, formatCzk, formatCzkValue, formatDate, formatIsoDate, formatMoney, formatMonth, formatMonths, formatPercent, parseAmount, plural } from './format.ts'
 
 // Intl v cs-CZ odděluje tisíce i měnu nezlomitelnou mezerou – pro čitelnost testu ji nahradíme obyčejnou.
 const plain = (s: string) => s.replace(/\s/g, ' ')
@@ -92,5 +92,20 @@ describe('formatAmount', () => {
     expect(plain(formatAmount(15000, 'CZK'))).toBe('+15 000 Kč')
     expect(plain(formatAmount(-12.5, 'EUR'))).toBe('-12,50 €')
     expect(plain(formatAmount(100, 'EUR'))).toBe('+100 €')
+  })
+})
+
+describe('formatMonth a formatIsoDate', () => {
+  const today = new Date(2026, 11, 9)
+
+  it('měsíc slovem, rok jen když je jiný', () => {
+    expect(formatMonth('2026-11', today)).toBe('listopad')
+    expect(formatMonth('2026-09', today)).toBe('září')
+    expect(formatMonth('2025-12', today)).toBe('prosinec 2025')
+  })
+
+  it('datum z RRRR-MM-DD, nesmysl vrátí, jak je', () => {
+    expect(formatIsoDate('2026-11-30', today)).toBe(formatDate(new Date(2026, 10, 30), today))
+    expect(formatIsoDate('zítra', today)).toBe('zítra')
   })
 })

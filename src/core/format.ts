@@ -60,6 +60,21 @@ export function formatDate(date: Date, today: Date): string {
   return date.getFullYear() === today.getFullYear() ? dayMonth.format(date) : dayMonthYear.format(date)
 }
 
+/** Datum 'RRRR-MM-DD' krátce, viz formatDate. */
+export function formatIsoDate(iso: string, today: Date): string {
+  const date = new Date(`${iso}T00:00`)
+  return Number.isNaN(date.getTime()) ? iso : formatDate(date, today)
+}
+
+const MONTHS = ['leden', 'únor', 'březen', 'duben', 'květen', 'červen', 'červenec', 'srpen', 'září', 'říjen', 'listopad', 'prosinec']
+
+/** Měsíc 'RRRR-MM' slovem: „listopad“, v jiném roce „prosinec 2026“. */
+export function formatMonth(month: string, today: Date): string {
+  const [year, m] = month.split('-').map(Number)
+  const name = MONTHS[m - 1] ?? month
+  return year === today.getFullYear() ? name : `${name} ${year}`
+}
+
 /**
  * Částka z formuláře: „12 500“, „1 234,50“, „-300“, „99 Kč“ → číslo. Prázdné nebo nesmyslné → null.
  */

@@ -1,8 +1,9 @@
-// Import CSV z Air Bank (SPEC.md, sekce 5.5 a 6). Krok 1: výběr souborů, přiřazení k účtu,
-// náhled a uložení. Roztřídění do kategorií přijde v dalším kroku.
+// Import CSV z Air Bank (SPEC.md, sekce 5.5 a 6): výběr souborů, přiřazení k účtu, náhled,
+// uložení s automatickým tříděním a fronta k roztřídění zbytku.
 import { useRef, useState, type ChangeEvent } from 'react'
 import { decodeText, readAirBankCsv, type BankFilePart } from '../core/airbank.ts'
 import { findCategory } from '../core/calc.ts'
+import { isoDate } from '../core/edit.ts'
 import { formatAmount, formatDate, plural, pluralForm } from '../core/format.ts'
 import { applyImport, candidateAccounts, importedSummary, matchAccount, previewPart, type ImportItem, type PartPreview } from '../core/importer.ts'
 import { autoSort, unsortedGroups } from '../core/sorting.ts'
@@ -81,7 +82,7 @@ export function ImportScreen({ data, canEdit, commit }: Props) {
     setBusy(true)
     setError(null)
     try {
-      const result = applyImport(data, items)
+      const result = applyImport(data, items, isoDate(new Date()))
       await commit(result.data)
       setDone({ added: result.added, sorted: result.sorted, duplicates: result.duplicates })
       setFiles(null)
@@ -131,7 +132,7 @@ export function ImportScreen({ data, canEdit, commit }: Props) {
               {plural(done.duplicates, ['platba už v datech byla', 'platby už v datech byly', 'plateb už v datech bylo'])}, nic se nezdvojilo.
             </p>
           )}
-          <p className="hint">Do čísel na Přehledu se importované platby zatím nepočítají, to přijde v další verzi.</p>
+          <p className="hint">Přehled počítá ze skutečných plateb za poslední celý měsíc.</p>
         </section>
       )}
 
