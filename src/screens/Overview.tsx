@@ -1,11 +1,11 @@
 import { useState } from 'react'
 import { findCategory, inView, overview, type Basis, type View } from '../core/calc.ts'
 import { isoDate, manualEntries, removeItem } from '../core/edit.ts'
-import { formatCzk, formatCzkValue, formatDate, formatIsoDate, formatMoney, formatMonth, formatMonths, formatPercent, formatRate, plural, pluralForm } from '../core/format.ts'
+import { formatCzk, formatCzkValue, formatDate, formatIsoDate, formatMoney, formatMonth, formatMonths, formatPercent, formatRate, parseAmount, plural, pluralForm } from '../core/format.ts'
 import { cashflowHistory } from '../core/history.ts'
 import { importStatus } from '../core/importer.ts'
 import { SHOWN_CURRENCIES } from '../core/market.ts'
-import { rateOf } from '../core/rates.ts'
+import { rateOf, toCzk } from '../core/rates.ts'
 import { receivables } from '../core/receivables.ts'
 import { importDue, upcomingRenewals } from '../core/reminders.ts'
 import type { CashflowData } from '../core/schema.ts'
@@ -13,7 +13,7 @@ import { Calculator } from './Calculator.tsx'
 import { MonthChart } from './MonthChart.tsx'
 import { QuickEntryForm, type QuickPrefill } from './QuickEntryForm.tsx'
 import { RecurringForm, type RecurringPrefill } from './RecurringForm.tsx'
-import { ConfirmButton, Row, Segmented, type Commit } from './ui.tsx'
+import { ConfirmButton, Field, Row, Segmented, type Commit } from './ui.tsx'
 import { VIEWS, signClass } from './views.ts'
 
 type Props = { data: CashflowData; view: View; onViewChange: (view: View) => void; canEdit: boolean; commit: Commit; onOpenImport: () => void }
@@ -279,8 +279,10 @@ function Reminders({ data, view, today, onOpenImport }: { data: CashflowData; vi
   )
 }
 
-/** Aktuální kurz EUR a USD (stahuje se sám z ECB jednou denně, jde zadat i ručně v Rozvaze). */
+/** Aktuální kurz EUR a USD (stahuje se sám z ECB jednou denně, jde zadat i ručně v Rozvaze) a rychlý přepočet na Kč. */
 function RatesCard({ data }: { data: CashflowData }) {
+  const [amountText, setAmountText] = useState('')
+  const amount = parseAmount(amountText)
   const sources = new Set<string>()
   for (const currency of SHOWN_CURRENCIES) {
     const entry = data.settings.rates?.[currency]
@@ -301,6 +303,22 @@ function RatesCard({ data }: { data: CashflowData }) {
         })}
       </dl>
       <p className="hint">{sources.size > 0 ? [...sources].join(', ') : 'Kurz se stáhne, až bude internet.'}</p>
+      <Field label="Přepočet na Kč">
+        <input className="input num" inputMode="decimal" value={amountText} onChange={(e) => setAmountText(e.target.value)} placeholder="Částka v EUR nebo USD" />
+      </Field>
+      {amount !== null && (
+        <dl className="rows num">
+          {SHOWN_CURRENCIES.map((currency) => {
+            const czk = toCzk(data, amount, currency)
+            return (
+              <div key={currency}>
+                <dt className="muted">{formatMoney(amount, currency)}</dt>
+                <dd>{czk === null ? '—' : formatCzkValue(czk)}</dd>
+              </div>
+            )
+          })}
+        </dl>
+      )}
     </section>
   )
 }
