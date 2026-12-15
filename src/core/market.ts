@@ -12,9 +12,12 @@ import type { Asset, CashflowData } from './schema.ts'
 
 const round3 = (n: number) => Math.round(n * 1000) / 1000
 
-/** Cizí měny, které data potřebují převádět na Kč (účty, platby, faktury, náklady), seřazené. */
+/** Kurzy, které jsou vidět na Přehledu, a proto se stahují vždycky. */
+export const SHOWN_CURRENCIES = ['EUR', 'USD'] as const
+
+/** Cizí měny, které data potřebují převádět na Kč (účty, platby, faktury, náklady), a EUR s USD, seřazené. */
 export function neededCurrencies(data: CashflowData): string[] {
-  const all = new Set<string>()
+  const all = new Set<string>(SHOWN_CURRENCIES)
   const add = (currency: string | undefined) => {
     const c = currency?.toUpperCase()
     if (c && c !== 'CZK') all.add(c)

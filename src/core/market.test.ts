@@ -15,8 +15,11 @@ const data: CashflowData = cashflowDataSchema.parse({
 const ECB = { amount: 1, base: 'EUR', date: '2026-12-08', rates: { CZK: 24.5, USD: 1.1 } }
 
 describe('automatické kurzy ECB', () => {
-  it('ví, které měny data potřebují', () => {
+  it('ví, které měny data potřebují, EUR a USD vždycky (jsou na Přehledu)', () => {
     expect(neededCurrencies(data)).toEqual(['EUR', 'USD'])
+    expect(neededCurrencies({ ...data, accounts: [], transactions: [] })).toEqual(['EUR', 'USD'])
+    const gbp = { ...data.transactions[0], currency: 'GBP' }
+    expect(neededCurrencies({ ...data, accounts: [], transactions: [gbp] })).toEqual(['EUR', 'GBP', 'USD'])
   })
 
   it('přepočte odpověď se základem EUR na Kč za 1 jednotku', () => {

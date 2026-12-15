@@ -1,9 +1,11 @@
 import { useState } from 'react'
 import { findCategory, inView, overview, type Basis, type View } from '../core/calc.ts'
 import { isoDate, manualEntries, removeItem } from '../core/edit.ts'
-import { formatCzk, formatCzkValue, formatDate, formatIsoDate, formatMoney, formatMonth, formatMonths, formatPercent, plural, pluralForm } from '../core/format.ts'
+import { formatCzk, formatCzkValue, formatDate, formatIsoDate, formatMoney, formatMonth, formatMonths, formatPercent, formatRate, plural, pluralForm } from '../core/format.ts'
 import { cashflowHistory } from '../core/history.ts'
 import { importStatus } from '../core/importer.ts'
+import { SHOWN_CURRENCIES } from '../core/market.ts'
+import { rateOf } from '../core/rates.ts'
 import { receivables } from '../core/receivables.ts'
 import { importDue, upcomingRenewals } from '../core/reminders.ts'
 import type { CashflowData } from '../core/schema.ts'
@@ -87,6 +89,8 @@ export function Overview({ data, view, onViewChange, canEdit, commit, onOpenImpo
           <p className="hint num">Volné peníze {formatCzkValue(freeMoney.value)}</p>
         </section>
       </div>
+
+      <RatesCard data={data} />
 
       <CashflowHistory data={data} view={view} today={today} />
 
@@ -271,6 +275,32 @@ function Reminders({ data, view, today, onOpenImport }: { data: CashflowData; vi
           Obnova předplatného {r.item.name} {inDays(r.days)} ({formatDate(r.date)}): <span className="num">{formatCzkValue(Math.abs(r.item.amount))}</span>. Ještě ho chceš?
         </p>
       ))}
+    </section>
+  )
+}
+
+/** Aktuální kurz EUR a USD (stahuje se sám z ECB jednou denně, jde zadat i ručně v Rozvaze). */
+function RatesCard({ data }: { data: CashflowData }) {
+  const sources = new Set<string>()
+  for (const currency of SHOWN_CURRENCIES) {
+    const entry = data.settings.rates?.[currency]
+    if (entry && rateOf(data, currency) !== null) sources.add(entry.source === 'ecb' ? `ECB ${formatIsoDate(entry.date)}` : `${currency} zadáno ručně ${formatIsoDate(entry.date)}`)
+  }
+  return (
+    <section className="card stack">
+      <p className="label">Kurz</p>
+      <dl className="rows num">
+        {SHOWN_CURRENCIES.map((currency) => {
+          const rate = rateOf(data, currency)
+          return (
+            <div key={currency}>
+              <dt className="muted">1 {currency}</dt>
+              <dd>{rate === null ? '—' : `${formatRate(rate)} Kč`}</dd>
+            </div>
+          )
+        })}
+      </dl>
+      <p className="hint">{sources.size > 0 ? [...sources].join(', ') : 'Kurz se stáhne, až bude internet.'}</p>
     </section>
   )
 }
