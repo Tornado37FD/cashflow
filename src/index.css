@@ -401,6 +401,27 @@ button.row:active {
   border-top-style: dashed;
 }
 
+/* Rozbalovací skupina (detail příjmů a výdajů): řádek, po kliknutí platby pod ním. */
+details.group > summary {
+  list-style: none;
+  cursor: pointer;
+}
+
+details.group > summary::-webkit-details-marker {
+  display: none;
+}
+
+.chevron {
+  display: inline-block;
+  margin-left: 6px;
+  color: var(--muted);
+  transition: transform 0.15s;
+}
+
+details.group[open] .chevron {
+  transform: rotate(90deg);
+}
+
 .row-dim {
   opacity: 0.55;
 }

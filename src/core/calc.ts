@@ -6,7 +6,7 @@
 // Účty a platby v EUR a USD se přepočtou ručně zadaným kurzem (rates.ts). Bez kurzu se nezapočítají.
 import { rateOf } from './rates.ts'
 import { receivablesTotal } from './receivables.ts'
-import type { Account, CashflowData, Category, Recurring, Scope } from './schema.ts'
+import type { Account, CashflowData, Category, Recurring, Scope, Transaction } from './schema.ts'
 
 export type View = 'osobni' | 'firma' | 'vse'
 
@@ -252,46 +252,73 @@ export type ActualMonth = MonthlyCashflow & {
   foreign: number // nezapočtené platby v cizí měně (chybí kurz)
 }
 
+/** Platba v měsíci a jak vstupuje do volného cashflow (actualMonth a detail na Přehledu). */
+export type MonthEntry = {
+  t: Transaction
+  czk: number // částka v Kč se znaménkem jako ve výpisu (bez kurzu 0)
+  category?: Category
+  counts: 'prijem' | 'vydaj' | null // null = nepočítá se
+  skip?: 'rucne' | 'kurz' // ruční výdaj z účtu, nebo cizí měna bez kurzu
+}
+
 /**
- * Skutečné cashflow za měsíc ('RRRR-MM') z plateb (SPEC.md, sekce 4).
+ * Platby za měsíc ('RRRR-MM') v pohledu a jak se počítají (SPEC.md, sekce 4).
  *
  * Počítají se platby z výpisu, dorovnání hotovosti a ruční zápisy z hotovosti. Ruční výdaj z účtu
  * (z kalkulačky) ne: skutečná platba přijde s výpisem a počítala by se dvakrát.
+ * Převody, investice a platby z rezerv (DPH, daně) se nepočítají, kromě výběru z firmy
+ * v pohledu Osobní (příchozí strana je osobní příjem). Neroztříděná platba se počítá podle
+ * znaménka jako příjem nebo výdaj.
+ */
+export function monthEntries(data: CashflowData, view: View, month: string): MonthEntry[] {
+  const cashAccounts = new Set(data.accounts.filter((a) => a.kind === 'hotovost').map((a) => a.id))
+  const withdrawal = findCategory(data.categories, 'vyber-z-firmy')?.id
+  const entries: MonthEntry[] = []
+  for (const t of data.transactions) {
+    if (!t.date.startsWith(month) || !inView(view, t.scope)) continue
+    const rate = rateOf(data, t.currency)
+    const category = t.category ? findCategory(data.categories, t.category) : undefined
+    const entry: MonthEntry = { t, czk: rate === null ? 0 : t.amount * rate, counts: null }
+    if (category) entry.category = category
+    if (t.source === 'rucne' && !cashAccounts.has(t.accountId)) entry.skip = 'rucne'
+    else if (rate === null) entry.skip = 'kurz'
+    else {
+      const kind = category?.kind ?? t.type
+      if (kind === 'prijem' || kind === 'vydaj') entry.counts = kind
+      else if (kind === 'prevod' && view === 'osobni' && withdrawal && category?.id === withdrawal && entry.czk > 0) entry.counts = 'prijem'
+    }
+    entries.push(entry)
+  }
+  return entries
+}
+
+/**
+ * Skutečné cashflow za měsíc ('RRRR-MM') z plateb (které se počítají, viz monthEntries).
  * - Osobní: osobní příjmy + výběry z firmy (příchozí strana) − osobní výdaje.
  * - Firma: firemní příjmy po odečtení obálek − firemní náklady. Výběr z firmy není náklad.
  * - Vše: výběr z firmy se vyruší, firemní příjmy po obálkách + osobní příjmy − všechny výdaje.
- * Převody, investice a platby z rezerv (DPH, daně) se nepočítají. Vratka ve výdajové kategorii výdaj sníží.
- * Neroztříděná platba se počítá podle znaménka jako příjem nebo výdaj.
+ * Vratka ve výdajové kategorii výdaj sníží.
  */
 export function actualMonth(data: CashflowData, view: View, month: string): ActualMonth {
-  const cashAccounts = new Set(data.accounts.filter((a) => a.kind === 'hotovost').map((a) => a.id))
-  const withdrawal = findCategory(data.categories, 'vyber-z-firmy')?.id
   let incomePersonal = 0
   let incomeBusiness = 0
   let expenses = 0
   let passive = 0
   let unsorted = 0
   let foreign = 0
-  for (const t of data.transactions) {
-    if (!t.date.startsWith(month) || !inView(view, t.scope)) continue
-    if (t.source === 'rucne' && !cashAccounts.has(t.accountId)) continue
-    const rate = rateOf(data, t.currency)
-    if (rate === null) {
+  for (const e of monthEntries(data, view, month)) {
+    if (e.skip === 'rucne') continue
+    if (e.skip === 'kurz') {
       foreign++
       continue
     }
-    const amount = t.amount * rate
-    const category = t.category ? findCategory(data.categories, t.category) : undefined
-    if (!t.category) unsorted++
-    const kind = category?.kind ?? t.type
-    if (kind === 'prijem') {
-      if (t.scope === 'firma') incomeBusiness += amount
-      else incomePersonal += amount
-      if (category?.passive) passive += amount
-    } else if (kind === 'vydaj') {
-      expenses -= amount
-    } else if (kind === 'prevod' && view === 'osobni' && withdrawal && category?.id === withdrawal && amount > 0) {
-      incomePersonal += amount
+    if (!e.t.category) unsorted++
+    if (e.counts === 'prijem') {
+      if (e.t.scope === 'firma') incomeBusiness += e.czk
+      else incomePersonal += e.czk
+      if (e.category?.passive) passive += e.czk
+    } else if (e.counts === 'vydaj') {
+      expenses -= e.czk
     }
   }
   const income = incomePersonal + incomeBusiness

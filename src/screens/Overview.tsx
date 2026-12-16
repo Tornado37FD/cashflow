@@ -10,6 +10,7 @@ import { receivables } from '../core/receivables.ts'
 import { importDue, upcomingRenewals } from '../core/reminders.ts'
 import type { CashflowData } from '../core/schema.ts'
 import { Calculator } from './Calculator.tsx'
+import { CashflowDetail } from './CashflowDetail.tsx'
 import { MonthChart } from './MonthChart.tsx'
 import { QuickEntryForm, type QuickPrefill } from './QuickEntryForm.tsx'
 import { RecurringForm, type RecurringPrefill } from './RecurringForm.tsx'
@@ -18,7 +19,7 @@ import { VIEWS, signClass } from './views.ts'
 
 type Props = { data: CashflowData; view: View; onViewChange: (view: View) => void; canEdit: boolean; commit: Commit; onOpenImport: () => void }
 
-type Panel = { type: 'calc' } | { type: 'recurring'; prefill: RecurringPrefill } | { type: 'quick'; prefill: QuickPrefill }
+type Panel = { type: 'calc' } | { type: 'detail'; month: string } | { type: 'recurring'; prefill: RecurringPrefill } | { type: 'quick'; prefill: QuickPrefill }
 
 // Přehled (SPEC.md, sekce 5.1). Čísla počítá core/calc.ts, tady se jen zobrazují.
 export function Overview({ data, view, onViewChange, canEdit, commit, onOpenImport }: Props) {
@@ -54,6 +55,11 @@ export function Overview({ data, view, onViewChange, canEdit, commit, onOpenImpo
           </div>
         </dl>
         <CashflowNote basis={basis} today={today} />
+        {basis.kind === 'vypis' && (
+          <button type="button" className="btn btn-ghost" onClick={() => setPanel({ type: 'detail', month: basis.month })}>
+            Detail příjmů a výdajů
+          </button>
+        )}
       </section>
 
       <section className="card stack">
@@ -121,6 +127,7 @@ export function Overview({ data, view, onViewChange, canEdit, commit, onOpenImpo
           onAddOneOff={(prefill) => setPanel({ type: 'quick', prefill })}
         />
       )}
+      {panel?.type === 'detail' && <CashflowDetail data={data} view={view} month={panel.month} today={today} onClose={close} onOpenImport={onOpenImport} />}
       {panel?.type === 'recurring' && <RecurringForm data={data} commit={commit} onClose={close} prefill={panel.prefill} />}
       {panel?.type === 'quick' && <QuickEntryForm data={data} commit={commit} onClose={close} prefill={panel.prefill} />}
     </>
