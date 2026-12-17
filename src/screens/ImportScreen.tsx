@@ -148,7 +148,7 @@ export function ImportScreen({ data, canEdit, commit }: Props) {
       const expenses = expenseFile ? importExpenses(next, expenseFile.expenses, vatStart) : null
       if (expenses) next = expenses.data
       // Spárování a rezerva DPH se dělají i při ukládání, tady kvůli zprávě, co se změnilo.
-      const synced = syncInvoices(next)
+      const synced = syncInvoices(next, new Date())
       await commit(synced)
       const oldIds = new Set(data.transactions.map((t) => t.id))
       setDone({

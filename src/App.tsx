@@ -46,7 +46,8 @@ export default function App() {
     async (changed: CashflowData) => {
       // Před uložením spárovat platby s fakturami, dorovnat rezervu DPH (core/invoices.ts)
       // a přepsat snímek tohoto měsíce pro graf čistého jmění (core/history.ts).
-      const next = takeSnapshot(syncInvoices(changed), new Date())
+      const now = new Date()
+      const next = takeSnapshot(syncInvoices(changed, now), now)
       try {
         await save(next)
       } catch (error) {

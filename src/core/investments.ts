@@ -25,10 +25,12 @@ export type Purchase =
 /**
  * Připíše nákup k aktivu: přičte kusy a nákupní cenu (částka platby, v měně nákupní ceny).
  * U ručně oceněného aktiva přičte částku i k hodnotě, automatickou cenu dopočítá stažení cen.
- * Nové aktivum je akcie/fond s automatickou cenou.
+ * Nové aktivum je akcie/fond s automatickou cenou. U akcií a fondů se nákup zapíše i do `lots`
+ * kvůli časovému testu (core/timetest.ts).
  */
 export function recordPurchase(data: CashflowData, payment: Transaction, purchase: Purchase, today: string): CashflowData {
   const paidCzk = Math.abs(payment.amount) * (rateOf(data, payment.currency) ?? 0)
+  const lot = { date: payment.date, quantity: purchase.quantity, price: round2(paidCzk / purchase.quantity) }
   if ('newAsset' in purchase) {
     const { name, ticker, currency } = purchase.newAsset
     const asset: Asset = {
@@ -45,6 +47,7 @@ export function recordPurchase(data: CashflowData, payment: Transaction, purchas
       liquid: true,
       priceSource: 'auto',
       updatedAt: today,
+      lots: [lot],
     }
     return { ...data, assets: [...data.assets, asset] }
   }
@@ -52,6 +55,7 @@ export function recordPurchase(data: CashflowData, payment: Transaction, purchas
     if (a.id !== purchase.assetId) return a
     const purchaseRate = rateOf(data, a.purchaseCurrency ?? 'CZK')
     const next: Asset = { ...a, quantity: round2((a.quantity ?? 0) + purchase.quantity) }
+    if (a.class === 'akcie') next.lots = [...(a.lots ?? []), lot]
     if (purchaseRate) next.purchaseValue = round2((a.purchaseValue ?? 0) + paidCzk / purchaseRate)
     if (a.priceSource !== 'auto') {
       next.currentValue = Math.round(a.currentValue + paidCzk)

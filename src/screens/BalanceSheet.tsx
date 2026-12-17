@@ -5,7 +5,7 @@ import { formatChange, formatCzk, formatCzkValue, formatIsoDate, formatMoney, fo
 import { rateOf, toCzk } from '../core/rates.ts'
 import { receivables } from '../core/receivables.ts'
 import { toFraction } from '../core/calc.ts'
-import { envelopeOf } from '../core/envelopes.ts'
+import { envelopeOf, isTaxEnvelope } from '../core/envelopes.ts'
 import { netWorthHistory } from '../core/history.ts'
 import { neededCurrencies, priceKey } from '../core/market.ts'
 import { stockKey } from '../data/market.ts'
@@ -14,7 +14,7 @@ import type { Account, Asset, CashflowData, Liability, Reserve } from '../core/s
 import { AccountForm, AssetForm, LiabilityForm, RateForm, ReserveForm, StockKeyForm, TaxSettingsForm } from './BalanceForms.tsx'
 import { QuantityCheck } from './Investments.tsx'
 import { MonthChart } from './MonthChart.tsx'
-import { ACCOUNT_KINDS, groupLabel, scopeLabel } from './forms.ts'
+import { ACCOUNT_KINDS, groupLabel, scopeLabel, timeTestText } from './forms.ts'
 import { AddButton, Row, Segmented, type Commit } from './ui.tsx'
 import { signClass } from './views.ts'
 
@@ -119,6 +119,7 @@ function CardHead({ title, value, valueClass, sub }: { title: string; value?: st
 }
 
 function KiyosakiView({ data, canEdit, edit, add }: ViewProps) {
+  const [today] = useState(() => isoDate(new Date()))
   const k = kiyosaki(data)
   const worth = accounting(data).netWorth
 
@@ -128,7 +129,7 @@ function KiyosakiView({ data, canEdit, edit, add }: ViewProps) {
         <CardHead title="Nosí ti peníze" value={perMonth(k.income.monthly)} valueClass={signClass(k.income.monthly)} />
         <div className="list">
           {k.income.assets.map((a) => (
-            <Row key={a.id} title={a.name} sub={`hodnota ${formatCzkValue(a.currentValue)}`} value={perMonth(a.monthlyCashflow)} valueClass={signClass(a.monthlyCashflow)} onClick={edit({ type: 'asset', item: a })} />
+            <Row key={a.id} title={a.name} sub={[`hodnota ${formatCzkValue(a.currentValue)}`, timeTestText(a, today)].filter(Boolean).join(' · ')} value={perMonth(a.monthlyCashflow)} valueClass={signClass(a.monthlyCashflow)} onClick={edit({ type: 'asset', item: a })} />
           ))}
           {k.income.assets.length === 0 && <p className="hint">Zatím nic. Sem patří třeba pronájem, dividendy nebo úroky.</p>}
         </div>
@@ -146,7 +147,7 @@ function KiyosakiView({ data, canEdit, edit, add }: ViewProps) {
             <Row
               key={a.id}
               title={a.name}
-              sub={growthSub(a)}
+              sub={[growthSub(a), timeTestText(a, today)].filter(Boolean).join(' · ') || undefined}
               value={formatCzkValue(a.currentValue)}
               valueSub={gain ? <span className={signClass(gain.gain)}>{formatChange(gain.pct)}</span> : undefined}
               onClick={edit({ type: 'asset', item: a })}
@@ -372,7 +373,7 @@ function AccountingView({ data, canEdit, edit, add, onRefreshMarket }: ViewProps
             <Row
               key={r.id}
               title={r.name}
-              sub={[scopeLabel(r.scope), envelopeOf(data, r.id) && `${formatPercent(toFraction(envelopeOf(data, r.id)!.percent))} z faktur`].filter(Boolean).join(' · ')}
+              sub={[scopeLabel(r.scope), envelopeOf(data, r.id) && `${formatPercent(toFraction(envelopeOf(data, r.id)!.percent))} z faktur${isTaxEnvelope(data, envelopeOf(data, r.id)!) ? ' podle odhadu' : ''}`].filter(Boolean).join(' · ')}
               value={formatCzkValue(r.amount)}
               onClick={edit({ type: 'reserve', item: r })}
             />

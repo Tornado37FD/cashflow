@@ -69,6 +69,8 @@ const asset = z.looseObject({
   // Odpočet od základu daně (core/deductions.ts) a komu příspěvky chodí (číslo účtu nebo název).
   taxDeduction: z.enum(['penzijni_dip_zivotni']).optional(),
   contributionMatch: z.string().optional(),
+  // Nákupy akcií a ETF kvůli časovému testu (core/timetest.ts): datum, kusy, cena za kus v Kč.
+  lots: z.array(z.looseObject({ date: z.string(), quantity: z.number(), price: z.number() })).optional(),
 })
 
 const liability = z.looseObject({

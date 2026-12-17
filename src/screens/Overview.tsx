@@ -7,7 +7,7 @@ import { importStatus } from '../core/importer.ts'
 import { SHOWN_CURRENCIES } from '../core/market.ts'
 import { rateOf, toCzk } from '../core/rates.ts'
 import { receivables } from '../core/receivables.ts'
-import { importDue, upcomingRenewals } from '../core/reminders.ts'
+import { importDue, taxParamsCheck, upcomingRenewals } from '../core/reminders.ts'
 import { taxStatus } from '../core/tax.ts'
 import { deductions, deductionsCardDue } from '../core/deductions.ts'
 import { taxParamsFor } from '../tax/index.ts'
@@ -335,7 +335,8 @@ const inDays = (days: number) => (days === 0 ? 'dnes' : days === 1 ? 'zítra' : 
 function Reminders({ data, view, today, onOpenImport }: { data: CashflowData; view: View; today: Date; onOpenImport: () => void }) {
   const importNow = importDue(data, today)
   const renewals = upcomingRenewals(data, today).filter((r) => inView(view, r.item.scope))
-  if (!importNow && renewals.length === 0) return null
+  const taxCheck = view !== 'osobni' && data.invoices.length > 0 ? taxParamsCheck(today, taxParamsFor(today.getFullYear()).exact) : null
+  if (!importNow && renewals.length === 0 && !taxCheck) return null
   return (
     <section className="card stack">
       <p className="label">Připomínky</p>
@@ -346,6 +347,13 @@ function Reminders({ data, view, today, onOpenImport }: { data: CashflowData; vi
             Na import
           </button>
         </>
+      )}
+      {taxCheck && (
+        <p>
+          {taxCheck.missing
+            ? `Daňové parametry na rok ${taxCheck.year} v aplikaci chybí, odhad daní počítá se starším rokem. Je potřeba doplnit src/tax/${taxCheck.year}.ts.`
+            : `Nový rok: zkontroluj daňové parametry na ${taxCheck.year} (zálohy na sociální a zdravotní, hranice 23 %) v src/tax/${taxCheck.year}.ts.`}
+        </p>
       )}
       {renewals.map((r) => (
         <p key={r.item.id}>

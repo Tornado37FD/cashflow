@@ -1,15 +1,17 @@
 // Formuláře Rozvahy: účet, aktivum, závazek, rezerva.
 import { useState } from 'react'
 import { assetMonthly, isoDate, newId, removeItem, upsertItem } from '../core/edit.ts'
-import { envelopeOf, setEnvelope } from '../core/envelopes.ts'
-import { amountToInput, formatCzkValue, formatIsoDate, parseLink } from '../core/format.ts'
+import { envelopeOf, estimatedTaxRate, setEnvelope } from '../core/envelopes.ts'
+import { findCategory } from '../core/calc.ts'
+import { amountToInput, formatCzkValue, formatIsoDate, formatPercent, parseLink } from '../core/format.ts'
 import { METALS } from '../core/market.ts'
 import { vatReserveOf } from '../core/invoices.ts'
 import { setRate } from '../core/rates.ts'
 import { setStockKey, stockKey } from '../data/market.ts'
 import type { Account, Asset, CashflowData, Liability, Reserve } from '../core/schema.ts'
-import { ACCOUNT_KINDS, ASSET_CLASSES, ASSET_GROUPS, CURRENCIES, SCOPES, dropUndefined, optionalAmount, optionalLink, requireAmount, requireName } from './forms.ts'
-import { Check, Field, FieldGroup, FormSheet, Segmented, type Commit, type Option } from './ui.tsx'
+import { ACCOUNT_KINDS, ASSET_CLASSES, ASSET_GROUPS, CURRENCIES, SCOPES, dropUndefined, optionalAmount, optionalLink, requireAmount, requireDate, requireName, timeTestText } from './forms.ts'
+import { Check, ConfirmButton, DateInput, Field, FieldGroup, FormSheet, Row, Segmented, type Commit, type Option } from './ui.tsx'
+import { taxFreeFrom } from '../core/timetest.ts'
 import type { TaxMode } from '../core/tax.ts'
 
 type Base = { data: CashflowData; commit: Commit; onClose: () => void }
@@ -121,6 +123,8 @@ export function AssetForm({ data, commit, onClose, item, group: initialGroup }: 
   const openLink = parseLink(link)
   const [deduction, setDeduction] = useState(item?.taxDeduction === 'penzijni_dip_zivotni')
   const [contributionMatch, setContributionMatch] = useState(item?.contributionMatch ?? '')
+  const [lots, setLots] = useState(item?.lots ?? [])
+  const [today] = useState(() => isoDate(new Date()))
   // Automatická cena (SPEC.md, sekce 9): kusy × cena z internetu, jinak hodnota ručně.
   const [auto, setAuto] = useState(item?.priceSource === 'auto')
   const [ticker, setTicker] = useState(item?.ticker ?? '')
@@ -160,6 +164,7 @@ export function AssetForm({ data, commit, onClose, item, group: initialGroup }: 
       link: optionalLink(link),
       taxDeduction: deduction ? 'penzijni_dip_zivotni' : undefined,
       contributionMatch: deduction ? contributionMatch.trim() || undefined : undefined,
+      lots: assetClass === 'akcie' && lots.length > 0 ? lots : undefined,
       priceSource: isAuto ? 'auto' : 'rucne',
       updatedAt: isAuto ? (item?.updatedAt ?? null) : changed ? isoDate(new Date()) : (item?.updatedAt ?? null),
     })
@@ -274,6 +279,7 @@ export function AssetForm({ data, commit, onClose, item, group: initialGroup }: 
           Otevřít odkaz
         </a>
       )}
+      {assetClass === 'akcie' && <LotsEditor lots={lots} onChange={setLots} summary={item ? timeTestText({ ...item, lots }, today) : undefined} />}
       <Check label="Dá se rychle prodat" checked={liquid} onChange={setLiquid} />
       <Check label="Odečítám z daní (penzijní spoření, DIP, životní pojištění)" checked={deduction} onChange={setDeduction} />
       {deduction && (
@@ -282,6 +288,59 @@ export function AssetForm({ data, commit, onClose, item, group: initialGroup }: 
         </Field>
       )}
     </FormSheet>
+  )
+}
+
+type Lot = NonNullable<Asset['lots']>[number]
+const pieces = new Intl.NumberFormat('cs-CZ', { maximumFractionDigits: 4 })
+
+/** Nákupy akcie kvůli časovému testu (core/timetest.ts). Z „Co jsi koupil?“ se zapisují samy. */
+function LotsEditor({ lots, onChange, summary }: { lots: Lot[]; onChange: (lots: Lot[]) => void; summary?: string }) {
+  const [date, setDate] = useState('')
+  const [quantity, setQuantity] = useState('')
+  const [price, setPrice] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  const sorted = [...lots].sort((a, b) => a.date.localeCompare(b.date))
+
+  const add = () => {
+    try {
+      const lot = { date: requireDate(date, 'Datum nákupu'), quantity: requireAmount(quantity, 'Kusy'), price: requireAmount(price, 'Cena za kus') }
+      if (lot.quantity <= 0) throw new Error('Kusy: zadej, kolik kusů jsi koupil.')
+      onChange([...lots, lot])
+      setDate('')
+      setQuantity('')
+      setPrice('')
+      setError(null)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Nákup se nepovedlo přidat.')
+    }
+  }
+
+  return (
+    <FieldGroup label="Nákupy (časový test)">
+      {sorted.length > 0 && (
+        <div className="list">
+          {sorted.map((l) => (
+            <Row
+              key={`${l.date}-${l.quantity}-${l.price}`}
+              title={`${formatIsoDate(l.date)} · ${pieces.format(l.quantity)} ks`}
+              sub={`bez daně od ${formatIsoDate(taxFreeFrom(l.date))}`}
+              value={`${formatCzkValue(l.price)}/ks`}
+              valueSub={<ConfirmButton small onConfirm={() => onChange(lots.filter((x) => x !== l))} />}
+            />
+          ))}
+        </div>
+      )}
+      {summary && <p className="hint">{summary}.</p>}
+      <DateInput value={date} onChange={setDate} />
+      <input className="input num" inputMode="decimal" value={quantity} onChange={(e) => setQuantity(e.target.value)} placeholder="Kusy" />
+      <input className="input num" inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} placeholder="Cena za kus (Kč)" />
+      {error && <p className="warn">{error}</p>}
+      <button type="button" className="btn-add" onClick={add}>
+        + Přidat nákup
+      </button>
+      <p className="hint">Prodej je bez daně, když od nákupu uplynou víc než 3 roky. Nákupy z kroku „Co jsi koupil?“ se zapíšou samy.</p>
+    </FieldGroup>
   )
 }
 
@@ -388,10 +447,14 @@ export function ReserveForm({ data, commit, onClose, item }: Base & { item?: Res
   const [categoryId, setCategoryId] = useState(envelope?.categoryId ?? '')
   const isVat = item ? vatReserveOf(data)?.id === item.id : name.toUpperCase().includes('DPH')
   const payCategories = data.categories.filter((c) => c.kind === 'rezerva' && c.scope === 'firma' && c.id !== 'dph')
+  // Obálka na daně a odvody bere procento z odhadu (core/envelopes.ts), ručně se nezadává.
+  const [today] = useState(() => new Date())
+  const taxEnvelope = scope === 'firma' && !isVat && categoryId !== '' && categoryId === findCategory(data.categories, 'dane-a-odvody')?.id
+  const estimated = taxEnvelope ? estimatedTaxRate(data, today) : null
 
   const submit = async () => {
     const reserve: Reserve = { ...item, id: item?.id ?? newId('rezerva'), name: requireName(name), scope, amount: requireAmount(amount, 'Částka') }
-    const share = scope === 'firma' ? (optionalAmount(percent, 'Procento') ?? 0) : 0
+    const share = scope !== 'firma' ? 0 : taxEnvelope ? (estimated ?? envelope?.percent ?? 0) : (optionalAmount(percent, 'Procento') ?? 0)
     if (share < 0 || share > 100) throw new Error('Procento: zadej číslo od 0 do 100.')
     const category = scope === 'firma' && !isVat ? categoryId || undefined : undefined
     await commit(setEnvelope(upsertItem(data, 'reserves', reserve), reserve.id, share, category, isoDate(new Date())))
@@ -413,7 +476,7 @@ export function ReserveForm({ data, commit, onClose, item }: Base & { item?: Res
       <Field label="Částka (Kč)">
         <input className="input num" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0" />
       </Field>
-      {scope === 'firma' && (
+      {scope === 'firma' && !taxEnvelope && (
         <Field
           label="Odkládat z přijatých faktur (%)"
           hint={
@@ -436,6 +499,13 @@ export function ReserveForm({ data, commit, onClose, item }: Base & { item?: Res
             ))}
           </select>
         </Field>
+      )}
+      {taxEnvelope && (
+        <p className="hint">
+          Z přijatých faktur se odkládá podle odhadu daně a odvodů
+          {estimated !== null ? `, teď ${formatPercent(estimated)} ze základu bez DPH` : ', až bude letos nějaká faktura'}. Odhad se upraví sám s každou
+          fakturou. Orientačně, ověř s účetní.
+        </p>
       )}
       <p className="hint">
         Rezervy jsou peníze na účtech, které nejsou volné. Firemní (DPH, daně) se odečítají i od čistého jmění, osobní jen od

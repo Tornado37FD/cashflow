@@ -100,3 +100,21 @@ describe('obálky z příjmu', () => {
     ])
   })
 })
+
+describe('obálka na daně a odvody podle odhadu', () => {
+  it('procento z efektivní sazby (parametry 2026), finanční rezerva zůstává pevná', () => {
+    // obrat 960 000 Kč bez DPH, paušál: daň 26 760 + SP 61 670 + ZP minimum 39 672 = 128 102 → 13,3 %
+    const big = { ...invoice('F9', 960_000, '1009'), issuedOn: '2026-01-10', taxableDate: '2026-01-10' }
+    const data = { ...withEnvelopes(base), invoices: [big], transactions: [pay('p9', '2026-12-05', 960_000 * 1.21, { variableSymbol: '1009' })] }
+    const synced = syncInvoices(data, new Date(2026, 11, 15))
+    expect(synced.settings.envelopes.find((e) => e.reserveId === 'dane')?.percent).toBe(0.133)
+    expect(synced.settings.envelopes.find((e) => e.reserveId === 'polstar')?.percent).toBe(10)
+    expect(amounts(synced)).toEqual({ dane: 5000 + 127_680, polstar: 96_000 })
+    expect(syncInvoices(synced, new Date(2026, 11, 15))).toBe(synced)
+  })
+
+  it('bez obratu procento nemění', () => {
+    const data = { ...withEnvelopes(base), invoices: [] }
+    expect(syncInvoices(data, new Date(2026, 11, 15)).settings.envelopes.find((e) => e.reserveId === 'dane')?.percent).toBe(15)
+  })
+})

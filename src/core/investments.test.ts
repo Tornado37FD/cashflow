@@ -49,6 +49,7 @@ describe('Co jsi koupil?', () => {
   it('nové aktivum je akcie s automatickou cenou', () => {
     const next = recordPurchase(data, data.transactions[0], { newAsset: { name: '', ticker: 'fikt2.dex', currency: 'EUR' }, quantity: 5 }, '2026-12-09')
     expect(next.assets.at(-1)).toMatchObject({ name: 'FIKT2.DEX', class: 'akcie', ticker: 'FIKT2.DEX', quantity: 5, currency: 'EUR', purchaseValue: 4000, currentValue: 4000, priceSource: 'auto' })
+    expect(next.assets.at(-1)?.lots).toEqual([{ date: data.transactions[0].date, quantity: 5, price: 800 }])
   })
 })
 

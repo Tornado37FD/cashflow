@@ -5,7 +5,12 @@
 // syncEnvelopes se volá při každém uložení (přes syncInvoices). Faktura se do obálek rozdělí jednou
 // (envelopesAdded), pozdější změna procent už ji nepřepočítá. U platby si pamatuje, o kolik rezervu
 // snížila (reserveDeducted), takže sedí i přeřazení do jiné kategorie.
-import { toFraction } from './calc.ts'
+//
+// Obálka, kterou snižují platby v kategorii „Daně a odvody“, bere procento z odhadu daně a odvodů
+// (core/tax.ts, efektivní sazba). Při každém uložení se přepíše, dřív rozdělené faktury zůstanou.
+import { taxParamsFor } from '../tax/index.ts'
+import { findCategory, toFraction } from './calc.ts'
+import { annualEstimate } from './tax.ts'
 import { rateOf } from './rates.ts'
 import { invoiceCzk } from './receivables.ts'
 import type { CashflowData, Envelope } from './schema.ts'
@@ -32,10 +37,35 @@ export function setEnvelope(data: CashflowData, reserveId: string, percent: numb
   return { ...data, settings: { ...data.settings, envelopes, envelopesFrom } }
 }
 
+/** Obálka na daně a odvody: snižují ji platby v kategorii „Daně a odvody“, procento je z odhadu. */
+export function isTaxEnvelope(data: CashflowData, e: Envelope): boolean {
+  const category = findCategory(data.categories, 'dane-a-odvody')?.id
+  return category !== undefined && e.categoryId === category
+}
+
+/** Odhadovaná efektivní sazba daně a odvodů (podíl, nejvýš 1), bez obratu null. */
+export function estimatedTaxRate(data: CashflowData, today: Date): number | null {
+  const rate = annualEstimate(data, taxParamsFor(today.getFullYear()).params, today).effectiveRate
+  return rate === null ? null : Math.round(Math.min(rate, 1) * 1000) / 1000
+}
+
+/** Nastaví obálce na daně a odvody procento podle odhadu. Beze změny vrátí stejná data. */
+export function withEstimatedTaxRate(data: CashflowData, today: Date): CashflowData {
+  const envelope = data.settings.envelopes.find((e) => isTaxEnvelope(data, e))
+  const percent = envelope ? estimatedTaxRate(data, today) : null
+  if (!envelope || percent === null || envelope.percent === percent) return data
+  const envelopes = data.settings.envelopes.map((e) => (e === envelope ? { ...e, percent } : e))
+  return { ...data, settings: { ...data.settings, envelopes } }
+}
+
 type Marker = { reserveId: string; amount: number }
 
-/** Rozdělí nově zaplacené faktury do obálek a odečte platby z rezerv. `skipReserveId` = rezerva DPH. */
-export function syncEnvelopes(data: CashflowData, skipReserveId: string | undefined): CashflowData {
+/**
+ * Rozdělí nově zaplacené faktury do obálek a odečte platby z rezerv. `skipReserveId` = rezerva DPH.
+ * S `today` nejdřív aktualizuje procento obálky na daně a odvody podle odhadu.
+ */
+export function syncEnvelopes(input: CashflowData, skipReserveId: string | undefined, today?: Date): CashflowData {
+  const data = today ? withEstimatedTaxRate(input, today) : input
   const from = data.settings.envelopesFrom ?? ''
   const active = data.settings.envelopes.filter((e) => e.reserveId !== skipReserveId && data.reserves.some((r) => r.id === e.reserveId))
   const deltas = new Map<string, number>()

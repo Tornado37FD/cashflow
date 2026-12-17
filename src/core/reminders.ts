@@ -30,3 +30,12 @@ export function upcomingRenewals(data: CashflowData, today: Date): Renewal[] {
   }
   return result.sort((a, b) => a.days - b.days)
 }
+
+/**
+ * Lednová připomínka „zkontroluj daňové parametry“ (src/tax/<rok>.ts). Celý leden, a kdykoli
+ * v roce, pro který parametry v aplikaci chybí. `hasParams` = je soubor na letošní rok?
+ */
+export function taxParamsCheck(today: Date, hasParams: boolean): { year: number; missing: boolean } | null {
+  if (today.getMonth() !== 0 && hasParams) return null
+  return { year: today.getFullYear(), missing: !hasParams }
+}

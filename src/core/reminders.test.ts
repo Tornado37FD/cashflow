@@ -49,3 +49,12 @@ describe('připomínky', () => {
     ])
   })
 })
+
+describe('daňové parametry', () => {
+  it('v lednu připomenout, jinak jen když na letošek chybí', async () => {
+    const { taxParamsCheck } = await import('./reminders.ts')
+    expect(taxParamsCheck(new Date(2099, 0, 5), true)).toEqual({ year: 2099, missing: false })
+    expect(taxParamsCheck(new Date(2099, 1, 5), true)).toBeNull()
+    expect(taxParamsCheck(new Date(2099, 5, 5), false)).toEqual({ year: 2099, missing: true })
+  })
+})

@@ -216,10 +216,13 @@ export function syncVatReserve(data: CashflowData, makeId: (prefix: string) => s
   return { ...data, invoices, expenses, transactions, reserves }
 }
 
-/** Spárovat platby s fakturami, dorovnat rezervu DPH a obálky (core/envelopes.ts). Volá se před každým uložením. */
-export function syncInvoices(data: CashflowData): CashflowData {
+/**
+ * Spárovat platby s fakturami, dorovnat rezervu DPH a obálky (core/envelopes.ts). Volá se před
+ * každým uložením. S `today` se obálka na daně a odvody nastaví podle odhadu.
+ */
+export function syncInvoices(data: CashflowData, today?: Date): CashflowData {
   const synced = syncVatReserve(pairPayments(data))
-  return syncEnvelopes(synced, vatReserveOf(synced)?.id)
+  return syncEnvelopes(synced, vatReserveOf(synced)?.id, today)
 }
 
 export type InvoiceEffects = { paid: Invoice[]; vatChange: number; reserves: { name: string; change: number }[] }

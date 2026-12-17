@@ -1,5 +1,6 @@
 // Popisky a kontrola políček pro formuláře.
-import { parseAmount, parseInputDate, parseLink } from '../core/format.ts'
+import { formatIsoDate, parseAmount, parseInputDate, parseLink } from '../core/format.ts'
+import { timeTest } from '../core/timetest.ts'
 import type { Account, Asset, Category, Recurring, Scope } from '../core/schema.ts'
 import type { Option } from './ui.tsx'
 
@@ -102,4 +103,16 @@ export function dropUndefined<T extends object>(item: T): T {
   const copy = { ...item }
   for (const key of Object.keys(copy) as (keyof T)[]) if (copy[key] === undefined) delete copy[key]
   return copy
+}
+
+const pieces = new Intl.NumberFormat('cs-CZ', { maximumFractionDigits: 4 })
+
+/** Časový test u akcie (core/timetest.ts) jednou větou: „bez daně 5 ks, další 4 ks od 11/05/2027“. */
+export function timeTestText(asset: Asset, today: string): string | undefined {
+  const t = timeTest(asset, today)
+  if (!t) return undefined
+  const parts = [`bez daně ${pieces.format(t.passed)} ks`]
+  if (t.next) parts.push(`další ${pieces.format(t.next.quantity)} ks od ${formatIsoDate(t.next.date)}`)
+  if (t.unknown > 0) parts.push(`${pieces.format(t.unknown)} ks bez data nákupu`)
+  return parts.join(', ')
 }
