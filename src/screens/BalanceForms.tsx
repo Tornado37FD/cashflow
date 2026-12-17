@@ -119,6 +119,8 @@ export function AssetForm({ data, commit, onClose, item, group: initialGroup }: 
   const [liquid, setLiquid] = useState(item?.liquid ?? false)
   const [link, setLink] = useState(item?.link ?? '')
   const openLink = parseLink(link)
+  const [deduction, setDeduction] = useState(item?.taxDeduction === 'penzijni_dip_zivotni')
+  const [contributionMatch, setContributionMatch] = useState(item?.contributionMatch ?? '')
   // Automatická cena (SPEC.md, sekce 9): kusy × cena z internetu, jinak hodnota ručně.
   const [auto, setAuto] = useState(item?.priceSource === 'auto')
   const [ticker, setTicker] = useState(item?.ticker ?? '')
@@ -156,6 +158,8 @@ export function AssetForm({ data, commit, onClose, item, group: initialGroup }: 
       premium: coin ? optionalAmount(premium, 'Prémie') : item?.premium,
       liquid,
       link: optionalLink(link),
+      taxDeduction: deduction ? 'penzijni_dip_zivotni' : undefined,
+      contributionMatch: deduction ? contributionMatch.trim() || undefined : undefined,
       priceSource: isAuto ? 'auto' : 'rucne',
       updatedAt: isAuto ? (item?.updatedAt ?? null) : changed ? isoDate(new Date()) : (item?.updatedAt ?? null),
     })
@@ -271,6 +275,12 @@ export function AssetForm({ data, commit, onClose, item, group: initialGroup }: 
         </a>
       )}
       <Check label="Dá se rychle prodat" checked={liquid} onChange={setLiquid} />
+      <Check label="Odečítám z daní (penzijní spoření, DIP, životní pojištění)" checked={deduction} onChange={setDeduction} />
+      {deduction && (
+        <Field label="Komu platíš příspěvky" hint="Číslo účtu nebo název příjemce, jak ho máš ve výpisu. Podle toho aplikace sečte letošní příspěvky.">
+          <input className="input" value={contributionMatch} onChange={(e) => setContributionMatch(e.target.value)} placeholder="123456789/0800" autoComplete="off" />
+        </Field>
+      )}
     </FormSheet>
   )
 }

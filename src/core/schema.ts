@@ -66,6 +66,9 @@ const asset = z.looseObject({
   updatedAt: isoDateOrNull,
   note: z.string().optional(),
   link: z.string().optional(),
+  // Odpočet od základu daně (core/deductions.ts) a komu příspěvky chodí (číslo účtu nebo název).
+  taxDeduction: z.enum(['penzijni_dip_zivotni']).optional(),
+  contributionMatch: z.string().optional(),
 })
 
 const liability = z.looseObject({

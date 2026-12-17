@@ -4,6 +4,7 @@
 // Čisté funkce bez UI.
 import type { TaxParams } from '../tax/params.ts'
 import { findCategory } from './calc.ts'
+import { deductions } from './deductions.ts'
 import { rateOf } from './rates.ts'
 import type { CashflowData } from './schema.ts'
 
@@ -77,11 +78,16 @@ export function yearToDate(data: CashflowData, year: number): { income: number; 
   return { income, expenses }
 }
 
-/** Odhad za celý rok: obrat a náklady od začátku roku přepočtené na 12 měsíců (počítá se i běžný měsíc). */
+/**
+ * Odhad za celý rok: obrat a náklady od začátku roku přepočtené na 12 měsíců (počítá se i běžný
+ * měsíc). Odpočty (penzijní, DIP, životní) jen skutečně zaplacené, nejvýš do limitu.
+ */
 export function annualEstimate(data: CashflowData, params: TaxParams, today: Date): TaxEstimate {
-  const ytd = yearToDate(data, today.getFullYear())
+  const year = today.getFullYear()
+  const ytd = yearToDate(data, year)
   const scale = 12 / (today.getMonth() + 1)
-  return estimateTax(params, data.settings.taxMode, { income: ytd.income * scale, expenses: ytd.expenses * scale })
+  const deducted = deductions(data, year, params.deductionLimit).counted
+  return estimateTax(params, data.settings.taxMode, { income: ytd.income * scale, expenses: ytd.expenses * scale, deductions: deducted })
 }
 
 export type TaxStatus = {

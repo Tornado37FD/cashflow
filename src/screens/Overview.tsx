@@ -9,6 +9,7 @@ import { rateOf, toCzk } from '../core/rates.ts'
 import { receivables } from '../core/receivables.ts'
 import { importDue, upcomingRenewals } from '../core/reminders.ts'
 import { taxStatus } from '../core/tax.ts'
+import { deductions, deductionsCardDue } from '../core/deductions.ts'
 import { taxParamsFor } from '../tax/index.ts'
 import type { CashflowData } from '../core/schema.ts'
 import { Calculator } from './Calculator.tsx'
@@ -105,6 +106,8 @@ export function Overview({ data, view, onViewChange, canEdit, commit, onOpenImpo
       {view !== 'osobni' && <WaitingCard data={data} today={today} />}
 
       {view !== 'osobni' && <TaxCard data={data} today={today} />}
+
+      {view !== 'firma' && <DeductionsCard data={data} today={today} />}
 
       <ImportCard data={data} onOpenImport={onOpenImport} />
 
@@ -294,6 +297,34 @@ function TaxCard({ data, today }: { data: CashflowData; today: Date }) {
         Orientačně, ověř s účetní.
       </p>
       {!exact && <p className="warn">Daňové parametry na rok {s.year} v aplikaci ještě nejsou, počítá se s rokem {s.paramsYear}.</p>}
+    </section>
+  )
+}
+
+/** Odpočty (core/deductions.ts): od října, kolik ještě poslat do limitu, ať se odečte z daní. */
+function DeductionsCard({ data, today }: { data: CashflowData; today: Date }) {
+  if (!deductionsCardDue(data, today)) return null
+  const d = deductions(data, today.getFullYear(), taxParamsFor(today.getFullYear()).params.deductionLimit)
+  return (
+    <section className="card stack">
+      <p className="label">Odpočty {d.year}</p>
+      <p className="mid num">
+        {formatCzkValue(d.total)} z {formatCzkValue(d.limit)}
+      </p>
+      <div className="progress" role="progressbar" aria-valuenow={Math.round((d.counted / d.limit) * 100)} aria-valuemin={0} aria-valuemax={100}>
+        <div style={{ width: `${(d.counted / d.limit) * 100}%` }} />
+      </div>
+      <div className="list">
+        {d.items.map((i) => (
+          <Row key={i.asset.id} title={i.asset.name} sub={i.asset.contributionMatch ? undefined : 'Chybí příjemce plateb, doplň ho v Rozvaze.'} value={formatCzkValue(i.paid)} />
+        ))}
+      </div>
+      <p className="hint num">
+        {d.remaining > 0
+          ? `Do konce roku můžeš poslat ještě ${formatCzkValue(d.remaining)} a odečíst si je od základu daně.`
+          : 'Limit je letos naplněný.'}{' '}
+        U penzijního spoření se odečítá jen to, co pošleš nad částku pro nejvyšší státní příspěvek. Orientačně, ověř s účetní.
+      </p>
     </section>
   )
 }
