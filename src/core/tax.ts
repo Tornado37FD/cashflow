@@ -3,6 +3,7 @@
 // jsou v src/tax/<rok>.ts. Počítá se OSVČ s hlavní činností a jen se slevou na poplatníka.
 // Čisté funkce bez UI.
 import type { TaxParams } from '../tax/params.ts'
+import { findCategory } from './calc.ts'
 import { rateOf } from './rates.ts'
 import type { CashflowData } from './schema.ts'
 
@@ -81,4 +82,31 @@ export function annualEstimate(data: CashflowData, params: TaxParams, today: Dat
   const ytd = yearToDate(data, today.getFullYear())
   const scale = 12 / (today.getMonth() + 1)
   return estimateTax(params, data.settings.taxMode, { income: ytd.income * scale, expenses: ytd.expenses * scale })
+}
+
+export type TaxStatus = {
+  year: number
+  paramsYear: number // rok parametrů (jiný než `year`, když na letošek ještě nejsou)
+  estimate: TaxEstimate
+  paid: number // zálohy zaplacené od začátku roku (platby v kategorii „Daně a odvody“)
+  remaining: number // odhad − zálohy (záporné = přeplatek)
+}
+
+/** Zálohy na daň a odvody zaplacené v roce: platby v kategorii „Daně a odvody“ v Kč. */
+export function taxPaid(data: CashflowData, year: number): number {
+  const category = findCategory(data.categories, 'dane-a-odvody')?.id
+  if (!category) return 0
+  let paid = 0
+  for (const t of data.transactions) {
+    if (t.category === category && t.date.startsWith(`${year}-`)) paid -= t.amount * (rateOf(data, t.currency) ?? 0)
+  }
+  return paid
+}
+
+/** Karta „Daně a odvody“ (SPEC.md, sekce 4): odhad za rok, zaplacené zálohy, kolik zbývá. */
+export function taxStatus(data: CashflowData, params: TaxParams, today: Date): TaxStatus {
+  const year = today.getFullYear()
+  const estimate = annualEstimate(data, params, today)
+  const paid = Math.round(taxPaid(data, year))
+  return { year, paramsYear: params.year, estimate, paid, remaining: estimate.total - paid }
 }

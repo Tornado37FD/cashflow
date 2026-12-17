@@ -93,3 +93,26 @@ describe('parametry podle roku', () => {
     expect(taxParamsFor(2020)).toMatchObject({ params: { year: 2026 }, exact: false })
   })
 })
+
+describe('karta Daně a odvody', () => {
+  it('odhad za rok minus zálohy zaplacené letos v kategorii Daně a odvody', async () => {
+    const { taxStatus } = await import('./tax.ts')
+    const { STARTER_CATEGORIES } = await import('./starter.ts')
+    const tx = (id: string, date: string, amount: number, category: string) => ({ id, date, amount, currency: 'CZK', accountId: 'f', scope: 'firma', type: 'vydaj', source: 'airbank-csv', category })
+    const data: CashflowData = cashflowDataSchema.parse({
+      version: 1,
+      categories: STARTER_CATEGORIES,
+      invoices: [
+        { id: 'a', number: '1', client: 'Fiktivní', issuedOn: '2099-01-05', taxableDate: '2099-01-05', dueOn: '2099-01-19', subtotal: 125_000, vat: 0, total: 125_000, currency: 'CZK', status: 'zaplaceno', source: 'rucne' },
+      ],
+      transactions: [
+        tx('sp', '2099-02-08', -4_000, 'dane-a-odvody'),
+        tx('zp', '2099-02-08', -3_000, 'dane-a-odvody'),
+        tx('lonsky', '2098-12-08', -4_000, 'dane-a-odvody'),
+        tx('dph', '2099-02-25', -9_000, 'dph'),
+      ],
+    })
+    // březen: obrat 500 000 za rok → odhad 84 000 (viz výš), zaplaceno 7 000
+    expect(taxStatus(data, P, new Date(2099, 2, 15))).toMatchObject({ year: 2099, paramsYear: 2099, paid: 7_000, remaining: 77_000, estimate: { total: 84_000 } })
+  })
+})

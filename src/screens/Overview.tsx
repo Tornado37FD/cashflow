@@ -8,6 +8,8 @@ import { SHOWN_CURRENCIES } from '../core/market.ts'
 import { rateOf, toCzk } from '../core/rates.ts'
 import { receivables } from '../core/receivables.ts'
 import { importDue, upcomingRenewals } from '../core/reminders.ts'
+import { taxStatus } from '../core/tax.ts'
+import { taxParamsFor } from '../tax/index.ts'
 import type { CashflowData } from '../core/schema.ts'
 import { Calculator } from './Calculator.tsx'
 import { CashflowDetail } from './CashflowDetail.tsx'
@@ -101,6 +103,8 @@ export function Overview({ data, view, onViewChange, canEdit, commit, onOpenImpo
       <CashflowHistory data={data} view={view} today={today} />
 
       {view !== 'osobni' && <WaitingCard data={data} today={today} />}
+
+      {view !== 'osobni' && <TaxCard data={data} today={today} />}
 
       <ImportCard data={data} onOpenImport={onOpenImport} />
 
@@ -255,6 +259,41 @@ function WaitingCard({ data, today }: { data: CashflowData; today: Date }) {
           <p className="hint">Do volných peněz se počítá, až peníze přijdou. Do čistého jmění už teď.</p>
         </>
       )}
+    </section>
+  )
+}
+
+/** Daně a odvody OSVČ (core/tax.ts): efektivní sazba a odhad doplatku za rok. Jen orientačně. */
+function TaxCard({ data, today }: { data: CashflowData; today: Date }) {
+  const { params, exact } = taxParamsFor(today.getFullYear())
+  const s = taxStatus(data, params, today)
+  if (s.estimate.income <= 0 || s.estimate.effectiveRate === null) return null
+  const overpaid = s.remaining < 0
+  return (
+    <section className="card stack">
+      <p className="label">Daně a odvody {s.year}</p>
+      <p className="big num">{formatPercent(s.estimate.effectiveRate)}</p>
+      <p className="hint">z obratu bez DPH (daň z příjmů, sociální a zdravotní)</p>
+      <dl className="rows num">
+        <div>
+          <dt className="muted">Odhad za rok</dt>
+          <dd>{formatCzkValue(s.estimate.total)}</dd>
+        </div>
+        <div>
+          <dt className="muted">Zaplacené zálohy</dt>
+          <dd>{formatCzkValue(s.paid)}</dd>
+        </div>
+        <div>
+          <dt>{overpaid ? 'Přeplatek' : 'Zbývá doplatit'}</dt>
+          <dd className={overpaid ? 'plus' : 'warn'}>{formatCzkValue(Math.abs(s.remaining))}</dd>
+        </div>
+      </dl>
+      <p className="hint num">
+        Z obratu {formatCzkValue(s.estimate.income)} za rok (od ledna přepočteno na 12 měsíců), výdaje{' '}
+        {data.settings.taxMode === 'pausal60' ? 'paušálem 60 %' : 'podle nákladů z Fakturoidu'}. Zálohy = platby v kategorii Daně a odvody.
+        Orientačně, ověř s účetní.
+      </p>
+      {!exact && <p className="warn">Daňové parametry na rok {s.year} v aplikaci ještě nejsou, počítá se s rokem {s.paramsYear}.</p>}
     </section>
   )
 }
