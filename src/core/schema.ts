@@ -29,6 +29,10 @@ const settings = z.looseObject({
   quantitiesCheckedAt: z.string().optional(),
   // Od kdy se zaplacené faktury dělí do obálek (1. den měsíce, kdy vznikla první obálka).
   envelopesFrom: z.string().optional(),
+  // Výdaje OSVČ pro odhad daně a odvodů (core/tax.ts): paušál 60 %, nebo skutečné náklady.
+  taxMode: z.enum(['pausal60', 'skutecne']).default('pausal60'),
+  // Daň z pasivního příjmu (dividendy, nájem) pro finanční svobodu. Úroky chodí už zdaněné.
+  passiveTaxRate: z.number().default(0.15),
 })
 
 const account = z.looseObject({

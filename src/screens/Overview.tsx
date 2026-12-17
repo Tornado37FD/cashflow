@@ -73,7 +73,7 @@ export function Overview({ data, view, onViewChange, canEdit, commit, onOpenImpo
               <div style={{ width: `${Math.min(o.freedom, 1) * 100}%` }} />
             </div>
             <p className="hint num">
-              Pasivní příjem {formatCzk(o.passive)} z výdajů {formatCzkValue(o.expenses)} měsíčně
+              Pasivní příjem po dani {formatCzk(o.passive)} z výdajů {formatCzkValue(o.expenses)} měsíčně
               {basis.kind === 'vypis' && basis.months > 1 ? ` (průměr za ${basis.months} měsíce)` : ''}.
               {o.freedom >= 1 ? ' Konec krysího závodu!' : ' 100 % = konec krysího závodu.'}
             </p>

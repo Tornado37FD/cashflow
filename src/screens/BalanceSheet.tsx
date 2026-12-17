@@ -11,7 +11,7 @@ import { neededCurrencies, priceKey } from '../core/market.ts'
 import { stockKey } from '../data/market.ts'
 import { isoDate } from '../core/edit.ts'
 import type { Account, Asset, CashflowData, Liability, Reserve } from '../core/schema.ts'
-import { AccountForm, AssetForm, LiabilityForm, RateForm, ReserveForm, StockKeyForm } from './BalanceForms.tsx'
+import { AccountForm, AssetForm, LiabilityForm, RateForm, ReserveForm, StockKeyForm, TaxSettingsForm } from './BalanceForms.tsx'
 import { QuantityCheck } from './Investments.tsx'
 import { MonthChart } from './MonthChart.tsx'
 import { ACCOUNT_KINDS, groupLabel, scopeLabel } from './forms.ts'
@@ -27,6 +27,7 @@ type Editing =
   | { type: 'reserve'; item?: Reserve }
   | { type: 'rate'; currency: string }
   | { type: 'stockKey' }
+  | { type: 'tax' }
 
 type Props = { data: CashflowData; canEdit: boolean; commit: Commit; onRefreshMarket: () => Promise<void> }
 
@@ -60,6 +61,7 @@ export function BalanceSheet({ data, canEdit, commit, onRefreshMarket }: Props) 
       {editing?.type === 'liability' && <LiabilityForm {...form} item={editing.item} />}
       {editing?.type === 'reserve' && <ReserveForm {...form} item={editing.item} />}
       {editing?.type === 'rate' && <RateForm {...form} currency={editing.currency} />}
+      {editing?.type === 'tax' && <TaxSettingsForm {...form} />}
       {editing?.type === 'stockKey' && <StockKeyForm onClose={close} onSaved={onRefreshMarket} />}
     </>
   )
@@ -379,6 +381,15 @@ function AccountingView({ data, canEdit, edit, add, onRefreshMarket }: ViewProps
         </div>
         {canEdit && <AddButton label="Přidat rezervu" onClick={add({ type: 'reserve' })} />}
         {firmReserves.length > 0 && <p className="hint">Od čistého jmění se odečítají firemní rezervy (DPH, daně).</p>}
+        <div className="list">
+          <Row
+            title="Daně OSVČ"
+            sub={`výdaje ${data.settings.taxMode === 'pausal60' ? 'paušálem 60 %' : 'skutečné'} · pasivní příjem po dani ${formatPercent(data.settings.passiveTaxRate)}`}
+            value={canEdit ? 'Změnit' : undefined}
+            valueClass="muted"
+            onClick={edit({ type: 'tax' })}
+          />
+        </div>
       </section>
 
       <section className="card stack">

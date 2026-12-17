@@ -9,7 +9,8 @@ import { setRate } from '../core/rates.ts'
 import { setStockKey, stockKey } from '../data/market.ts'
 import type { Account, Asset, CashflowData, Liability, Reserve } from '../core/schema.ts'
 import { ACCOUNT_KINDS, ASSET_CLASSES, ASSET_GROUPS, CURRENCIES, SCOPES, dropUndefined, optionalAmount, optionalLink, requireAmount, requireName } from './forms.ts'
-import { Check, Field, FieldGroup, FormSheet, Segmented, type Commit } from './ui.tsx'
+import { Check, Field, FieldGroup, FormSheet, Segmented, type Commit, type Option } from './ui.tsx'
+import type { TaxMode } from '../core/tax.ts'
 
 type Base = { data: CashflowData; commit: Commit; onClose: () => void }
 
@@ -270,6 +271,35 @@ export function AssetForm({ data, commit, onClose, item, group: initialGroup }: 
         </a>
       )}
       <Check label="Dá se rychle prodat" checked={liquid} onChange={setLiquid} />
+    </FormSheet>
+  )
+}
+
+const TAX_MODES: Option<TaxMode>[] = [
+  { id: 'pausal60', label: 'Paušál 60 %' },
+  { id: 'skutecne', label: 'Skutečné náklady' },
+]
+
+/** Daně OSVČ (SPEC.md, sekce 4): výdaje paušálem, nebo skutečné, a daň z pasivního příjmu. */
+export function TaxSettingsForm({ data, commit, onClose }: Base) {
+  const [taxMode, setTaxMode] = useState(data.settings.taxMode)
+  const [passive, setPassive] = useState(amountToInput(Math.round(data.settings.passiveTaxRate * 1000) / 10))
+
+  const submit = async () => {
+    const percent = requireAmount(passive, 'Daň z pasivního příjmu')
+    if (percent < 0 || percent >= 100) throw new Error('Daň z pasivního příjmu: zadej procenta od 0 do 99.')
+    await commit({ ...data, settings: { ...data.settings, taxMode, passiveTaxRate: percent / 100 } })
+  }
+
+  return (
+    <FormSheet title="Daně OSVČ" onClose={onClose} onSubmit={submit}>
+      <FieldGroup label="Výdaje v daňovém přiznání">
+        <Segmented label="Výdaje v daňovém přiznání" options={TAX_MODES} value={taxMode} onChange={setTaxMode} />
+      </FieldGroup>
+      <p className="hint">Podle toho kalkulačka ukáže, jestli firemní náklad sníží i daň a odvody. Orientačně, ověř s účetní.</p>
+      <Field label="Daň z pasivního příjmu (%)" hint="O kolik se ve finanční svobodě sníží dividendy, nájem a cashflow aktiv, která nosí. Úroky z účtů chodí už zdaněné.">
+        <input className="input num" inputMode="decimal" value={passive} onChange={(e) => setPassive(e.target.value)} placeholder="15" />
+      </Field>
     </FormSheet>
   )
 }

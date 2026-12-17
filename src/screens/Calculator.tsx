@@ -3,6 +3,8 @@ import { useState } from 'react'
 import { futureValue, oneOffImpact, overview, priceWithoutVat, recurringImpact, type Tone } from '../core/calc.ts'
 import { formatCzk, formatCzkValue, formatMonths, formatPercent, parseAmount } from '../core/format.ts'
 import type { CashflowData } from '../core/schema.ts'
+import { annualEstimate, expenseSaving } from '../core/tax.ts'
+import { taxParamsFor } from '../tax/index.ts'
 import type { QuickPrefill } from './QuickEntryForm.tsx'
 import type { RecurringPrefill } from './RecurringForm.tsx'
 import { Check, Field, Segmented, Sheet } from './ui.tsx'
@@ -48,6 +50,16 @@ export function Calculator({ data, canEdit, onClose, onAddRecurring, onAddOneOff
           rate: assumedReturn,
         })
 
+  // Firemní náklad a daň z příjmů (SPEC.md, sekce 4): u paušálu se ušetří jen DPH.
+  const pausal = data.settings.taxMode === 'pausal60'
+  const yearlyCost = amount === null ? 0 : mode === 'mesicne' ? amount * 12 : amount
+  const taxSaving = (() => {
+    if (!business || pausal || amount === null) return 0
+    const params = taxParamsFor(today.getFullYear()).params
+    const estimate = annualEstimate(data, params, today)
+    return expenseSaving(params, 'skutecne', { income: estimate.income, expenses: estimate.expenses }, yearlyCost)
+  })()
+
   const add = () => {
     if (amount === null) return
     const scope = business ? 'firma' : 'osobni'
@@ -85,6 +97,18 @@ export function Calculator({ data, canEdit, onClose, onAddRecurring, onAddOneOff
         {business && entered !== null && vatPayer && (
           <p className="hint num">
             Bez DPH {formatCzkValue(amount ?? 0)} (orientačně, ověř s účetní). Počítá se do firmy, ne do osobního cashflow.
+          </p>
+        )}
+        {business && entered !== null && pausal && (
+          <p className="hint">
+            Máš výdaje paušálem 60 %, takže ušetříš {vatPayer ? 'jen DPH' : 'nic'}. Daň z příjmů ani sociální a zdravotní pojištění se firemním nákladem
+            nesníží.
+          </p>
+        )}
+        {business && entered !== null && !pausal && taxSaving > 0 && (
+          <p className="hint num">
+            Na dani a odvodech ušetříš zhruba {formatCzkValue(taxSaving)} {mode === 'jednorazove' ? '' : 'ročně '}(mezní sazba{' '}
+            {formatPercent(taxSaving / yearlyCost)}). Orientačně, ověř s účetní. Výpočty níž počítají s celou cenou bez DPH.
           </p>
         )}
         {business && !vatPayer && <p className="hint">Počítá se do firmy, ne do osobního cashflow.</p>}

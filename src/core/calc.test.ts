@@ -112,10 +112,12 @@ describe('plannedCashflow', () => {
 })
 
 describe('passiveIncome', () => {
-  it('pasivní kategorie + aktiva, která nosí', () => {
-    expect(passiveIncome(data, 'osobni')).toBeCloseTo(1700)
-    expect(passiveIncome(data, 'vse')).toBeCloseTo(1700)
+  it('pasivní kategorie + aktiva, která nosí, po dani 15 % (úroky už zdaněné jsou)', () => {
+    // úroky 600 / 3 = 200 beze změny, akcie 1500 × 0,85 = 1275
+    expect(passiveIncome(data, 'osobni')).toBeCloseTo(1475)
+    expect(passiveIncome(data, 'vse')).toBeCloseTo(1475)
     expect(passiveIncome(data, 'firma')).toBe(0)
+    expect(passiveIncome({ ...data, settings: { ...data.settings, passiveTaxRate: 0 } }, 'osobni')).toBeCloseTo(1700)
   })
 })
 
@@ -195,7 +197,7 @@ describe('overview', () => {
     const o = overview(data, 'osobni', TODAY)
     const expenses = 20300 + unknownWeekly
     expect(o.expenses).toBeCloseTo(expenses)
-    expect(o.freedom).toBeCloseTo(1700 / expenses)
+    expect(o.freedom).toBeCloseTo(1475 / expenses)
     expect(o.reserveMonths).toBeCloseTo(64300 / expenses)
     expect(o.basis).toEqual({ kind: 'plan' })
   })
@@ -369,8 +371,8 @@ describe('overview ze skutečnosti', () => {
     expect(o.cashflow.free).toBe(6650)
     // září začíná až 12. 9., do průměru se nebere: (listopad 23400 + říjen 10000) / 2
     expect(o.expenses).toBe(16700)
-    expect(o.passive).toBe((50 + 40) / 2 + 1500)
-    expect(o.freedom).toBeCloseTo(1545 / 16700)
+    expect(o.passive).toBe((50 + 40) / 2 + 1275)
+    expect(o.freedom).toBeCloseTo(1320 / 16700)
     expect(o.reserveMonths).toBeCloseTo(64300 / 16700)
     expect(o.basis).toEqual({ kind: 'vypis', month: '2026-11', months: 2, unsorted: 1, foreign: 1 })
   })

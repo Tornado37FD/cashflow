@@ -78,21 +78,32 @@ export function plannedCashflow(data: CashflowData, view: View): MonthlyCashflow
   return { income, envelopes, expenses, free: income - envelopes - expenses }
 }
 
-/** Pasivní příjem na měsíc: pravidelné příjmy v pasivních kategoriích + aktiva, která „nosí“. */
+/**
+ * Pasivní příjem po dani (`settings.passiveTaxRate`, SPEC.md sekce 4). Úroky z účtů chodí už po
+ * srážkové dani, kategorie „Úroky a odměny“ se proto nesnižuje. Ostatní pasivní příjmy (dividendy,
+ * nájem) a cashflow aktiv, která „nosí“ (bez kategorie), ano.
+ */
+export function passiveAfterTax(data: CashflowData, amount: number, categoryId?: string): number {
+  const interest = findCategory(data.categories, 'uroky-a-odmeny')?.id
+  if (categoryId !== undefined && categoryId === interest) return amount
+  return amount * (1 - data.settings.passiveTaxRate)
+}
+
+/** Pasivní příjem na měsíc po dani: pravidelné příjmy v pasivních kategoriích + aktiva, která „nosí“. */
 export function passiveIncome(data: CashflowData, view: View): number {
   let total = 0
   for (const r of data.recurring) {
     if (!r.active || !INCOME_SCOPES[view].includes(r.scope)) continue
     const category = findCategory(data.categories, r.category)
-    if (category?.kind === 'prijem' && category.passive) total += monthlyAmount(r)
+    if (category?.kind === 'prijem' && category.passive) total += passiveAfterTax(data, monthlyAmount(r), category.id)
   }
   return total + carryingAssets(data, view)
 }
 
-/** Měsíční cashflow aktiv, která „nosí“. Aktiva nemají osobní/firma – patří k osobnímu pohledu. */
+/** Měsíční cashflow aktiv, která „nosí“, po dani. Aktiva nemají osobní/firma – patří k osobnímu pohledu. */
 function carryingAssets(data: CashflowData, view: View): number {
   if (view === 'firma') return 0
-  return data.assets.reduce((total, a) => (a.group === 'nosi' && a.monthlyCashflow > 0 ? total + a.monthlyCashflow : total), 0)
+  return passiveAfterTax(data, data.assets.reduce((total, a) => (a.group === 'nosi' && a.monthlyCashflow > 0 ? total + a.monthlyCashflow : total), 0))
 }
 
 /** Zůstatek účtu v Kč, null když chybí kurz. */
@@ -247,7 +258,7 @@ export function importRange(data: CashflowData): { from: string; to: string } | 
 
 export type ActualMonth = MonthlyCashflow & {
   month: string
-  passive: number // příjmy v pasivních kategoriích
+  passive: number // příjmy v pasivních kategoriích, po dani
   unsorted: number // započtené platby bez kategorie (podle znaménka)
   foreign: number // nezapočtené platby v cizí měně (chybí kurz)
 }
@@ -316,7 +327,7 @@ export function actualMonth(data: CashflowData, view: View, month: string): Actu
     if (e.counts === 'prijem') {
       if (e.t.scope === 'firma') incomeBusiness += e.czk
       else incomePersonal += e.czk
-      if (e.category?.passive) passive += e.czk
+      if (e.category?.passive) passive += passiveAfterTax(data, e.czk, e.category.id)
     } else if (e.counts === 'vydaj') {
       expenses -= e.czk
     }
