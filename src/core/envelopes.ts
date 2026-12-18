@@ -43,10 +43,18 @@ export function isTaxEnvelope(data: CashflowData, e: Envelope): boolean {
   return category !== undefined && e.categoryId === category
 }
 
-/** Odhadovaná efektivní sazba daně a odvodů (podíl, nejvýš 1), bez obratu null. */
+/** Nad tuhle sazbu odhad nedává smysl: v datech je jen část letošních faktur a minimální zálohy převáží. */
+export const MAX_TAX_RATE = 0.5
+
+/**
+ * Odhadovaná efektivní sazba daně a odvodů v procentech (13,3 = 13,3 %), jako ostatní obálky.
+ * Bez obratu nebo s nesmyslně vysokou sazbou null, obálka si pak nechá dosavadní procento.
+ */
 export function estimatedTaxRate(data: CashflowData, today: Date): number | null {
   const rate = annualEstimate(data, taxParamsFor(today.getFullYear()).params, today).effectiveRate
-  return rate === null ? null : Math.round(Math.min(rate, 1) * 1000) / 1000
+  if (rate === null || rate > MAX_TAX_RATE) return null
+  // Aspoň 1 %: menší číslo by toFraction (core/calc.ts) četl jako podíl.
+  return Math.max(Math.round(rate * 1000) / 10, 1)
 }
 
 /** Nastaví obálce na daně a odvody procento podle odhadu. Beze změny vrátí stejná data. */

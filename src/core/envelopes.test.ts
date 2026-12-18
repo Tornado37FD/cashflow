@@ -107,10 +107,17 @@ describe('obálka na daně a odvody podle odhadu', () => {
     const big = { ...invoice('F9', 960_000, '1009'), issuedOn: '2026-01-10', taxableDate: '2026-01-10' }
     const data = { ...withEnvelopes(base), invoices: [big], transactions: [pay('p9', '2026-12-05', 960_000 * 1.21, { variableSymbol: '1009' })] }
     const synced = syncInvoices(data, new Date(2026, 11, 15))
-    expect(synced.settings.envelopes.find((e) => e.reserveId === 'dane')?.percent).toBe(0.133)
+    expect(synced.settings.envelopes.find((e) => e.reserveId === 'dane')?.percent).toBe(13.3)
     expect(synced.settings.envelopes.find((e) => e.reserveId === 'polstar')?.percent).toBe(10)
     expect(amounts(synced)).toEqual({ dane: 5000 + 127_680, polstar: 96_000 })
     expect(syncInvoices(synced, new Date(2026, 11, 15))).toBe(synced)
+  })
+
+  it('s malým obratem (minimální zálohy převáží) procento nemění', () => {
+    // obrat 50 000 Kč: minimální zálohy SP + ZP za rok jsou víc než polovina obratu
+    const small = { ...invoice('F8', 50_000, '1008'), issuedOn: '2026-01-10', taxableDate: '2026-01-10' }
+    const data = { ...withEnvelopes(base), invoices: [small], transactions: [pay('p8', '2026-12-05', 50_000 * 1.21, { variableSymbol: '1008' })] }
+    expect(syncInvoices(data, new Date(2026, 11, 15)).settings.envelopes.find((e) => e.reserveId === 'dane')?.percent).toBe(15)
   })
 
   it('bez obratu procento nemění', () => {

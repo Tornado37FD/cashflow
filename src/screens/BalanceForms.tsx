@@ -451,10 +451,11 @@ export function ReserveForm({ data, commit, onClose, item }: Base & { item?: Res
   const [today] = useState(() => new Date())
   const taxEnvelope = scope === 'firma' && !isVat && categoryId !== '' && categoryId === findCategory(data.categories, 'dane-a-odvody')?.id
   const estimated = taxEnvelope ? estimatedTaxRate(data, today) : null
+  const manualPercent = scope === 'firma' && (!taxEnvelope || estimated === null)
 
   const submit = async () => {
     const reserve: Reserve = { ...item, id: item?.id ?? newId('rezerva'), name: requireName(name), scope, amount: requireAmount(amount, 'Částka') }
-    const share = scope !== 'firma' ? 0 : taxEnvelope ? (estimated ?? envelope?.percent ?? 0) : (optionalAmount(percent, 'Procento') ?? 0)
+    const share = scope !== 'firma' ? 0 : manualPercent ? (optionalAmount(percent, 'Procento') ?? 0) : (estimated ?? 0)
     if (share < 0 || share > 100) throw new Error('Procento: zadej číslo od 0 do 100.')
     const category = scope === 'firma' && !isVat ? categoryId || undefined : undefined
     await commit(setEnvelope(upsertItem(data, 'reserves', reserve), reserve.id, share, category, isoDate(new Date())))
@@ -476,7 +477,7 @@ export function ReserveForm({ data, commit, onClose, item }: Base & { item?: Res
       <Field label="Částka (Kč)">
         <input className="input num" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0" />
       </Field>
-      {scope === 'firma' && !taxEnvelope && (
+      {manualPercent && (
         <Field
           label="Odkládat z přijatých faktur (%)"
           hint={
@@ -503,8 +504,10 @@ export function ReserveForm({ data, commit, onClose, item }: Base & { item?: Res
       {taxEnvelope && (
         <p className="hint">
           Z přijatých faktur se odkládá podle odhadu daně a odvodů
-          {estimated !== null ? `, teď ${formatPercent(estimated)} ze základu bez DPH` : ', až bude letos nějaká faktura'}. Odhad se upraví sám s každou
-          fakturou. Orientačně, ověř s účetní.
+          {estimated !== null
+            ? `, teď ${formatPercent(estimated / 100)} ze základu bez DPH. Odhad se upraví sám s každou fakturou.`
+            : '. Z letošních faktur na odhad zatím není dost dat, do té doby platí procento výše.'}{' '}
+          Orientačně, ověř s účetní.
         </p>
       )}
       <p className="hint">
