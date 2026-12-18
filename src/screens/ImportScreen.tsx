@@ -13,6 +13,7 @@ import { dateToInput, formatAmount, formatCzk, formatCzkValue, formatDate, forma
 import { applyImport, candidateAccounts, importedSummary, matchAccount, previewPart, type ImportItem, type PartPreview } from '../core/importer.ts'
 import { defaultVatFrom, importExpenses, importInvoices, invoiceEffects, syncInvoices, type InvoiceEffects } from '../core/invoices.ts'
 import { autoSort, unsortedGroups } from '../core/sorting.ts'
+import { clearImported, importedCounts } from '../core/clearImport.ts'
 import type { Account, CashflowData, Expense, Invoice } from '../core/schema.ts'
 import { AccountForm } from './BalanceForms.tsx'
 import { CategoriesCard } from './Categories.tsx'
@@ -388,6 +389,7 @@ export function ImportScreen({ data, canEdit, commit }: Props) {
 
       {!files && <ImportedSummary data={data} />}
       {!files && <CategoriesCard data={data} canEdit={canEdit} commit={commit} />}
+      {!files && canEdit && <ClearImport data={data} commit={commit} onCleared={() => setDone(null)} />}
 
       {sorting !== null && <SortQueue data={data} commit={commit} autoSorted={sorting} onClose={() => setSorting(null)} />}
 
@@ -560,6 +562,47 @@ function ImportedSummary({ data }: { data: CashflowData }) {
           />
         ))}
       </div>
+    </section>
+  )
+}
+
+/** Smazat importované výpisy, faktury a náklady (core/clearImport.ts). Účty a aktiva zůstanou. */
+function ClearImport({ data, commit, onCleared }: { data: CashflowData; commit: Commit; onCleared: () => void }) {
+  const [armed, setArmed] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const counts = importedCounts(data)
+  if (counts.payments + counts.invoices + counts.expenses === 0) return null
+  const what = [
+    counts.payments > 0 && plural(counts.payments, PAYMENTS),
+    counts.invoices > 0 && plural(counts.invoices, ['faktura', 'faktury', 'faktur']),
+    counts.expenses > 0 && plural(counts.expenses, ['náklad', 'náklady', 'nákladů']),
+  ].filter(Boolean).join(', ')
+
+  const clear = async () => {
+    setBusy(true)
+    setError(null)
+    try {
+      await commit(clearImported(data))
+      setArmed(false)
+      onCleared()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Smazání se nepovedlo. Zkus to znovu.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <section className="card stack">
+      <h2>Smazat importovaná data</h2>
+      <p className="muted">
+        Smaže platby z výpisů a faktury a náklady z Fakturoidu ({what}). Účty, aktiva, rezervy, kategorie, pravidla a pravidelné platby zůstanou. Z rezerv se odečte jen to, co do nich přidal import.
+      </p>
+      {error && <p className="warn">{error}</p>}
+      <button type="button" className="btn btn-danger" disabled={busy} onClick={() => (armed ? void clear() : setArmed(true))} onBlur={() => setArmed(false)}>
+        {busy ? 'Mažu…' : armed ? 'Opravdu smazat? Nejde to vrátit' : 'Smazat importovaná data'}
+      </button>
     </section>
   )
 }
