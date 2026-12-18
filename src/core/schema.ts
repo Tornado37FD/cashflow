@@ -137,6 +137,7 @@ const transaction = z.looseObject({
   source: z.enum(['airbank-csv', 'rucne', 'hotovost-dorovnani']),
   importFile: z.string().optional(),
   variableSymbol: z.string().optional(),
+  bankCategory: z.string().optional(), // „Kategorie plateb“ z Air Bank (core/sorting.ts)
   vatReserved: z.number().optional(), // jen ze starší verze: kolik platba DPH snížila rezervu (core/invoices.ts ho smaže)
   reserveDeducted: z.looseObject({ reserveId: z.string(), amount: z.number() }).optional(), // o kolik platba snížila rezervu (core/envelopes.ts)
 })

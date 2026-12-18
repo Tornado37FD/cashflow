@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { readAirBankCsv, type BankFilePart } from './airbank.ts'
-import { SAMPLE_CSV, SAMPLE_FILE } from './airbank.fixtures.ts'
+import { AIRBANK_HEADER, SAMPLE_CSV, SAMPLE_FILE, airbankLine } from './airbank.fixtures.ts'
 import { applyImport, candidateAccounts, importedSummary, importStatus, matchAccount, previewPart, transactionId } from './importer.ts'
 import { cashflowDataSchema, type Account } from './schema.ts'
 import { STARTER_CATEGORIES } from './starter.ts'
@@ -127,5 +127,21 @@ describe('importedSummary', () => {
     const { data: next } = applyImport(data([a]), [{ part: samplePart(), account: a }], DAY)
     next.transactions.push({ id: 'r1', date: '2026-12-20', amount: -100, currency: 'CZK', accountId: 'a', scope: 'osobni', type: 'vydaj', source: 'rucne' })
     expect(importedSummary(next)).toEqual([{ account: next.accounts[0], count: 4, last: '2026-12-09', unsorted: 3 }])
+  })
+})
+
+describe('kategorie z Air Bank', () => {
+  it('platbu zařadí do kategorie se stejným názvem, pravidlo má přednost', () => {
+    const line = (ref: string, counterparty: string, category: string) =>
+      airbankLine({ 'Datum provedení': '08/12/2026', 'Kategorie plateb': category, 'Měna účtu': 'CZK', 'Částka v měně účtu': '-100,00', 'Název protistrany': counterparty, 'Referenční číslo': ref, 'Zaúčtováno': 'Ano' })
+    const csv = [AIRBANK_HEADER, line('1', 'Fiktivní pekárna', 'jídlo'), line('2', 'Fiktivní kino', 'Neznámá skupina'), line('3', 'Fiktivní e-shop', 'Jídlo')].join('\n')
+    const parsed = readAirBankCsv(SAMPLE_FILE, csv)
+    if (!parsed.ok) throw new Error(parsed.error)
+    const a = account('a')
+    const d = { ...data([a]), rules: [{ id: 'r', field: 'protistrana' as const, contains: 'e-shop', category: 'darky', scope: 'osobni' as const, createdFrom: 'oprava' as const }] }
+    const result = applyImport(d, [{ part: parsed.parts[0], account: a }], DAY)
+    const byName = Object.fromEntries(result.data.transactions.map((t) => [t.counterparty, t.category]))
+    expect(byName).toEqual({ 'Fiktivní pekárna': 'jidlo', 'Fiktivní kino': undefined, 'Fiktivní e-shop': 'darky' })
+    expect(result.data.transactions[0].bankCategory).toBeDefined()
   })
 })

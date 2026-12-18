@@ -15,6 +15,7 @@ export type BankRow = {
   paymentType?: string // „Platba kartou“, „Trvalý příkaz“, „Výběr z bankomatu“…
   reference?: string // referenční číslo banky, kvůli deduplikaci
   variableSymbol?: string // kvůli párování s vystavenými fakturami
+  bankCategory?: string // „Kategorie plateb“ z Air Bank, třídí se podle ní (core/sorting.ts)
   accountNumber?: string // vlastní účet, jen když ho soubor obsahuje (soubor s víc účty)
 }
 
@@ -149,6 +150,7 @@ const COLUMNS = {
   currency: ['mena uctu', 'mena'],
   fee: ['poplatek v mene uctu'],
   paymentType: ['typ uhrady'],
+  bankCategory: ['kategorie plateb'],
   counterpartyName: ['nazev protistrany'],
   counterpartyAccount: ['cislo uctu protistrany'],
   counterpartyAccountName: ['nazev uctu protistrany'],
@@ -246,6 +248,7 @@ export function readAirBankCsv(fileName: string, text: string): BankFileResult {
     if (get('paymentType')) row.paymentType = get('paymentType')
     if (get('reference')) row.reference = get('reference')
     if (get('variableSymbol')) row.variableSymbol = get('variableSymbol')
+    if (get('bankCategory')) row.bankCategory = get('bankCategory')
     if (accountNumber) row.accountNumber = accountNumber
     part.rows.push(row)
   }

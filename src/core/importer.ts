@@ -69,6 +69,7 @@ export function toTransaction(data: CashflowData, account: Account, row: BankRow
   if (row.counterpartyAccount) t.counterpartyAccount = row.counterpartyAccount
   if (row.message) t.message = row.message
   if (row.variableSymbol) t.variableSymbol = row.variableSymbol
+  if (row.bankCategory) t.bankCategory = row.bankCategory
   if (isAtmWithdrawal(row)) t.category = findCategory(data.categories, 'hotovost')?.id ?? 'hotovost'
   return t
 }

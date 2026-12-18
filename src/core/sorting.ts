@@ -3,7 +3,8 @@
 // Samo se zařadí:
 // 1. převody mezi vlastními účty podle čísla protiúčtu (firma → osobní = Výběr z firmy,
 //    na investiční účet = Investice),
-// 2. platby, na které sedí pravidlo (protistrana, zpráva nebo číslo protiúčtu obsahuje text).
+// 2. platby, na které sedí pravidlo (protistrana, zpráva nebo číslo protiúčtu obsahuje text),
+// 3. platby, jejichž „Kategorie plateb“ z Air Bank se jmenuje stejně jako kategorie v aplikaci.
 // Zbytek čeká ve frontě k roztřídění, seskupený podle protistrany. Ruční zařazení skupiny
 // může rovnou vytvořit pravidlo („Pamatovat si pro …“).
 //
@@ -68,14 +69,21 @@ function orderedRules(rules: Rule[]): Rule[] {
   return [...rules].sort((a, b) => Number(a.createdFrom === 'seed') - Number(b.createdFrom === 'seed') || b.contains.length - a.contains.length)
 }
 
-/** Kategorie pro nezařazenou platbu podle převodů a pravidel, nebo undefined. */
+/** Kategorie pro nezařazenou platbu podle převodů, pravidel a kategorie z Air Bank, nebo undefined. */
 function autoCategory(data: CashflowData, rules: Rule[], t: Transaction): Category | undefined {
   const transfer = ownTransferCategory(data, t)
   if (transfer) return findCategory(data.categories, transfer)
   const scope = accountScope(data, t)
   // Pravidlo platí jen pro účty stejného scope: obchod naučený na osobním účtu nezařadí firemní platbu.
   const rule = rules.find((r) => r.scope === scope && ruleMatches(r, t))
-  return rule ? findCategory(data.categories, rule.category) : undefined
+  if (rule) return findCategory(data.categories, rule.category)
+  return categoryByName(data.categories, t.bankCategory)
+}
+
+/** Kategorie se stejným názvem (bez ohledu na velikost písmen a diakritiku), nebo undefined. */
+export function categoryByName(categories: Category[], name: string | undefined): Category | undefined {
+  if (!name?.trim()) return undefined
+  return categories.find((c) => normalize(c.name) === normalize(name))
 }
 
 export type SortResult = { data: CashflowData; sorted: string[] } // sorted = id nově zařazených plateb
