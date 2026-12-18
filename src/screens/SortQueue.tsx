@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { formatAmount, formatDate, plural, pluralForm } from '../core/format.ts'
 import type { CashflowData, Category } from '../core/schema.ts'
-import { assignGroup, groupCategories, undoAssignment, unsortedGroups, type SortGroup } from '../core/sorting.ts'
+import { assignGroup, groupCategories, splitGroup, undoAssignment, unsortedGroups, type SortGroup } from '../core/sorting.ts'
 import { scopeLabel } from './forms.ts'
 import { Check, Row, Sheet, type Commit } from './ui.tsx'
 import { signClass } from './views.ts'
@@ -17,11 +17,12 @@ const errorText = (e: unknown) => (e instanceof Error ? e.message : 'Uložení s
 
 export function SortQueue({ data, commit, onClose, autoSorted }: Props) {
   const [skipped, setSkipped] = useState<string[]>([])
+  const [split, setSplit] = useState<string[]>([]) // skupiny tříděné po jednotlivých platbách
   const [last, setLast] = useState<Last | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  const groups = unsortedGroups(data)
+  const groups = unsortedGroups(data).flatMap((g) => (split.includes(g.key) ? splitGroup(g) : [g]))
   const waiting = groups.filter((g) => !skipped.includes(g.key))
   const group = waiting[0]
   const payments = waiting.reduce((sum, g) => sum + g.transactions.length, 0)
@@ -82,6 +83,7 @@ export function SortQueue({ data, commit, onClose, autoSorted }: Props) {
             busy={busy}
             onPick={(category, remember) => void assign(group, category, remember)}
             onSkip={() => setSkipped([...skipped, group.key])}
+            onSplit={() => setSplit([...split, group.key])}
           />
         ) : (
           <>
@@ -103,6 +105,7 @@ function GroupCard(props: {
   busy: boolean
   onPick: (category: Category, remember?: string) => void
   onSkip: () => void
+  onSplit: () => void
 }) {
   const { data, group, busy } = props
   const [remember, setRemember] = useState(Boolean(group.ruleField))
@@ -182,6 +185,11 @@ function GroupCard(props: {
           </button>
         ))}
 
+      {count > 1 && (
+        <button type="button" className="btn btn-ghost" disabled={busy} onClick={props.onSplit}>
+          Každou platbu zvlášť
+        </button>
+      )}
       <button type="button" className="btn btn-ghost" disabled={busy} onClick={props.onSkip}>
         Přeskočit
       </button>

@@ -3,7 +3,7 @@ import { applyImport } from './importer.ts'
 import { readAirBankCsv } from './airbank.ts'
 import { SAMPLE_CSV, SAMPLE_FILE } from './airbank.fixtures.ts'
 import { cashflowDataSchema, type Account, type CashflowData, type Rule, type Transaction } from './schema.ts'
-import { assignGroup, autoSort, groupCategories, ownTransferCategory, ruleMatches, undoAssignment, unsortedGroups } from './sorting.ts'
+import { assignGroup, autoSort, forgetRule, groupCategories, ownTransferCategory, ruleMatches, splitGroup, undoAssignment, unsortedGroups } from './sorting.ts'
 import { STARTER_CATEGORIES } from './starter.ts'
 
 // Vymyšlené účty a platby.
@@ -179,5 +179,31 @@ describe('import s tříděním', () => {
     const imported = applyImport(d, [{ part: result.parts[0], account: own }], '2026-12-10')
     expect(imported).toMatchObject({ added: 4, sorted: 2 }) // výběr z firmy + bankomat
     expect(imported.data.transactions.find((t) => t.amount === 15000)).toMatchObject({ category: 'vyber-z-firmy', type: 'prevod', scope: 'osobni' })
+  })
+})
+
+describe('zapomenout pravidlo a třídit po jedné', () => {
+  it('pravidlo zmizí a jeho platby se vrátí k roztřídění, ručně zařazené zůstanou', () => {
+    const r = rule('9999999999/0100', 'bonus', { field: 'ucet', createdFrom: 'oprava' })
+    const a = tx('os', 1000, { counterpartyAccount: '9999999999/0100' })
+    const b = tx('os', 2000, { counterpartyAccount: '9999999999/0100' })
+    const c = tx('os', -500, { counterpartyAccount: '9999999999/0100', category: 'darky', type: 'vydaj' })
+    const sorted = autoSort(data([a, b, c], [r])).data
+    expect(byId(sorted, a.id).category).toBe('bonus')
+    const next = forgetRule(sorted, r.id)
+    expect(next.rules).toEqual([])
+    expect([a, b, c].map((t) => byId(next, t.id).category)).toEqual([undefined, undefined, 'darky'])
+  })
+
+  it('skupinu rozdělí na jednotlivé platby bez pravidla', () => {
+    const d = data([tx('os', 1000, { counterparty: 'Fiktivní Jan' }), tx('os', 2000, { counterparty: 'Fiktivní Jan' })])
+    const [group] = unsortedGroups(d)
+    const parts = splitGroup(group)
+    expect(parts.map((p) => [p.transactions.length, p.total, p.ruleField])).toEqual([
+      [1, group.transactions[0].amount, undefined],
+      [1, group.transactions[1].amount, undefined],
+    ])
+    const assigned = assignGroup(d, parts[0], 'bonus')
+    expect(assigned.data.transactions.filter((t) => t.category).map((t) => t.id)).toEqual([parts[0].transactions[0].id])
   })
 })

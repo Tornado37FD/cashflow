@@ -2,7 +2,9 @@
 import { useState } from 'react'
 import { categoryUsage, isStarterCategory, removeCategory, saveCategory } from '../core/categories.ts'
 import { plural } from '../core/format.ts'
-import type { CashflowData, Category } from '../core/schema.ts'
+import type { CashflowData, Category, Rule } from '../core/schema.ts'
+import { findCategory } from '../core/calc.ts'
+import { forgetRule, normalize, ruleTransactions } from '../core/sorting.ts'
 import { KIND_TITLES, SCOPES, scopeLabel } from './forms.ts'
 import { AddButton, Check, Field, FieldGroup, FormSheet, Row, Segmented, type Commit, type Option } from './ui.tsx'
 
@@ -13,6 +15,60 @@ const KINDS: Option<Category['kind']>[] = [
   { id: 'rezerva', label: 'Z rezerv' },
 ]
 const USES: [string, string, string] = ['použití', 'použití', 'použití']
+const PAYMENTS: [string, string, string] = ['platba', 'platby', 'plateb']
+const RULE_FIELDS: Record<Rule['field'], string> = { protistrana: 'protistrana obsahuje', zprava: 'zpráva obsahuje', ucet: 'účet' }
+
+/** Zapamatovaná pravidla třídění: zapomenout pravidlo a vrátit jeho platby k ručnímu roztřídění. */
+export function RulesCard({ data, canEdit, commit }: { data: CashflowData; canEdit: boolean; commit: Commit }) {
+  const [filter, setFilter] = useState('')
+  const [forgetting, setForgetting] = useState<Rule | null>(null)
+  if (data.rules.length === 0) return null
+  const categoryName = (r: Rule) => findCategory(data.categories, r.category)?.name ?? r.category
+  const shown = data.rules
+    .filter((r) => !filter.trim() || normalize(`${r.contains} ${categoryName(r)}`).includes(normalize(filter)))
+    .sort((a, b) => a.contains.localeCompare(b.contains, 'cs'))
+  return (
+    <section className="card stack">
+      <h2>Zapamatovaná pravidla</h2>
+      <p className="muted">Podle nich se platby třídí samy. Když od jedné protistrany chodí platby do různých kategorií, pravidlo zapomeň a roztřiď je ručně.</p>
+      <details className="group">
+        <summary className="row">
+          <span className="row-main">
+            <span className="row-title">
+              Pravidla
+              <span className="chevron" aria-hidden="true">
+                ›
+              </span>
+            </span>
+            <span className="row-sub">{data.rules.length}</span>
+          </span>
+        </summary>
+        <input className="input" value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Hledat protistranu, účet nebo kategorii" />
+        <div className="list">
+          {shown.map((r) => (
+            <Row
+              key={r.id}
+              nested
+              title={r.contains}
+              sub={`${RULE_FIELDS[r.field]} → ${categoryName(r)} · ${scopeLabel(r.scope)} · ${plural(ruleTransactions(data, r).length, PAYMENTS)}`}
+              onClick={canEdit ? () => setForgetting(r) : undefined}
+            />
+          ))}
+        </div>
+      </details>
+      {forgetting && (
+        <FormSheet title="Zapomenout pravidlo" submitLabel="Zapomenout" onClose={() => setForgetting(null)} onSubmit={() => commit(forgetRule(data, forgetting.id))}>
+          <p>
+            „{forgetting.contains}“ → {categoryName(forgetting)}
+          </p>
+          <p className="hint">
+            Pravidlo se smaže a {plural(ruleTransactions(data, forgetting).length, PAYMENTS)} se vrátí k roztřídění. V Roztřídit pak u skupiny klepni na „Každou platbu zvlášť“ a pamatování nezaškrtávej.
+          </p>
+        </FormSheet>
+      )}
+    </section>
+  )
+}
 
 export function CategoriesCard({ data, canEdit, commit }: { data: CashflowData; canEdit: boolean; commit: Commit }) {
   const [editing, setEditing] = useState<{ item?: Category } | null>(null)

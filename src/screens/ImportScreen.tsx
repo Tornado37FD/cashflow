@@ -16,7 +16,7 @@ import { autoSort, unsortedGroups } from '../core/sorting.ts'
 import { clearImported, importedCounts } from '../core/clearImport.ts'
 import type { Account, CashflowData, Expense, Invoice } from '../core/schema.ts'
 import { AccountForm } from './BalanceForms.tsx'
-import { CategoriesCard } from './Categories.tsx'
+import { CategoriesCard, RulesCard } from './Categories.tsx'
 import { ErrorList } from './ErrorList.tsx'
 import { InvestStep } from './Investments.tsx'
 import { SortQueue } from './SortQueue.tsx'
@@ -389,6 +389,7 @@ export function ImportScreen({ data, canEdit, commit }: Props) {
 
       {!files && <ImportedSummary data={data} />}
       {!files && <CategoriesCard data={data} canEdit={canEdit} commit={commit} />}
+      {!files && <RulesCard data={data} canEdit={canEdit} commit={commit} />}
       {!files && canEdit && <ClearImport data={data} commit={commit} onCleared={() => setDone(null)} />}
 
       {sorting !== null && <SortQueue data={data} commit={commit} autoSorted={sorting} onClose={() => setSorting(null)} />}

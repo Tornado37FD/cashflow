@@ -198,3 +198,33 @@ export function undoAssignment(data: CashflowData, changed: string[], ruleId?: s
     rules: ruleId ? data.rules.filter((r) => r.id !== ruleId) : data.rules,
   }
 }
+
+/** Skupina rozdělená na jednotlivé platby, každá jde zařadit jinam (bez pravidla). */
+export function splitGroup(group: SortGroup): SortGroup[] {
+  return group.transactions.map((t) => ({
+    ...group,
+    key: `${group.key}|${t.id}`,
+    ruleField: undefined,
+    ruleText: undefined,
+    transactions: [t],
+    total: t.amount,
+  }))
+}
+
+/** Platby, které pravidlo zařadilo: sedí na ně a mají jeho kategorii. */
+export function ruleTransactions(data: CashflowData, rule: Rule): Transaction[] {
+  const category = findCategory(data.categories, rule.category)?.id
+  return data.transactions.filter((t) => t.category === category && accountScope(data, t) === rule.scope && ruleMatches(rule, t))
+}
+
+/** Zapomene pravidlo a jeho platby vrátí k roztřídění. */
+export function forgetRule(data: CashflowData, ruleId: string): CashflowData {
+  const rule = data.rules.find((r) => r.id === ruleId)
+  if (!rule) return data
+  const ids = new Set(ruleTransactions(data, rule).map((t) => t.id))
+  return {
+    ...data,
+    rules: data.rules.filter((r) => r.id !== ruleId),
+    transactions: data.transactions.map((t) => (ids.has(t.id) ? uncategorize(t, accountScope(data, t)) : t)),
+  }
+}
