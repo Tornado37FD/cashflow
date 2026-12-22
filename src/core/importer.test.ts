@@ -131,17 +131,17 @@ describe('importedSummary', () => {
 })
 
 describe('kategorie z Air Bank', () => {
-  it('platbu zařadí do kategorie se stejným názvem, pravidlo má přednost', () => {
+  it('výdaj zařadí do kategorie se stejným názvem jako v Air Bank', () => {
     const line = (ref: string, counterparty: string, category: string) =>
       airbankLine({ 'Datum provedení': '08/12/2026', 'Kategorie plateb': category, 'Měna účtu': 'CZK', 'Částka v měně účtu': '-100,00', 'Název protistrany': counterparty, 'Referenční číslo': ref, 'Zaúčtováno': 'Ano' })
     const csv = [AIRBANK_HEADER, line('1', 'Fiktivní pekárna', 'jídlo'), line('2', 'Fiktivní kino', 'Neznámá skupina'), line('3', 'Fiktivní e-shop', 'Jídlo')].join('\n')
     const parsed = readAirBankCsv(SAMPLE_FILE, csv)
     if (!parsed.ok) throw new Error(parsed.error)
     const a = account('a')
-    const d = { ...data([a]), rules: [{ id: 'r', field: 'protistrana' as const, contains: 'e-shop', category: 'darky', scope: 'osobni' as const, createdFrom: 'oprava' as const }] }
+    const d = data([a])
     const result = applyImport(d, [{ part: parsed.parts[0], account: a }], DAY)
     const byName = Object.fromEntries(result.data.transactions.map((t) => [t.counterparty, t.category]))
-    expect(byName).toEqual({ 'Fiktivní pekárna': 'jidlo', 'Fiktivní kino': undefined, 'Fiktivní e-shop': 'darky' })
+    expect(byName).toEqual({ 'Fiktivní pekárna': 'jidlo', 'Fiktivní kino': undefined, 'Fiktivní e-shop': 'jidlo' })
     expect(result.data.transactions[0].bankCategory).toBeDefined()
   })
 })

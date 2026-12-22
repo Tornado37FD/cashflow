@@ -1,16 +1,18 @@
-// Fronta k roztřídění (SPEC.md, sekce 5.5): jedna skupina plateb od stejné protistrany,
-// velká tlačítka kategorií, „Pamatovat si pro …“ vytvoří pravidlo. Každé klepnutí se hned uloží.
+// Fronta k roztřídění (SPEC.md, sekce 5.5 a 6): výdaje od stejné protistrany najednou (nebo každý
+// zvlášť), příchozí platby po jedné s předvybraným návrhem (core/suggest.ts). Velká tlačítka
+// kategorií, každé klepnutí se hned uloží.
 import { useEffect, useRef, useState } from 'react'
 import { formatAmount, formatDate, plural, pluralForm } from '../core/format.ts'
 import type { CashflowData, Category } from '../core/schema.ts'
 import { assignGroup, groupCategories, splitGroup, undoAssignment, unsortedGroups, type SortGroup } from '../core/sorting.ts'
 import { scopeLabel } from './forms.ts'
-import { Check, Row, Sheet, type Commit } from './ui.tsx'
+import { Row, Sheet, type Commit } from './ui.tsx'
+import { suggestion } from '../core/suggest.ts'
 import { signClass } from './views.ts'
 
 type Props = { data: CashflowData; commit: Commit; onClose: () => void; autoSorted: number }
 
-type Last = { title: string; category: string; changed: string[]; ruleId?: string }
+type Last = { title: string; category: string; changed: string[] }
 
 const PAYMENTS: [string, string, string] = ['platba', 'platby', 'plateb']
 const errorText = (e: unknown) => (e instanceof Error ? e.message : 'Uložení se nepovedlo. Zkus to znovu.')
@@ -39,17 +41,17 @@ export function SortQueue({ data, commit, onClose, autoSorted }: Props) {
     }
   }
 
-  const assign = (g: SortGroup, category: Category, remember?: string) =>
+  const assign = (g: SortGroup, category: Category) =>
     run(async () => {
-      const result = assignGroup(data, g, category.id, remember && g.ruleField ? { field: g.ruleField, contains: remember } : undefined)
+      const result = assignGroup(data, g, category.id)
       await commit(result.data)
-      setLast({ title: g.title, category: category.name, changed: result.changed, ruleId: result.ruleId })
+      setLast({ title: g.title, category: category.name, changed: result.changed })
     })
 
   const undo = () =>
     run(async () => {
       if (!last) return
-      await commit(undoAssignment(data, last.changed, last.ruleId))
+      await commit(undoAssignment(data, last.changed))
       setLast(null)
     })
 
@@ -58,7 +60,7 @@ export function SortQueue({ data, commit, onClose, autoSorted }: Props) {
       <div className="stack">
         {autoSorted > 0 && (
           <p className="hint">
-            {pluralForm(autoSorted, ['Sama se zařadila', 'Samy se zařadily', 'Samo se zařadilo'])} {plural(autoSorted, PAYMENTS)} (převody mezi účty a pravidla).
+            {pluralForm(autoSorted, ['Sama se zařadila', 'Samy se zařadily', 'Samo se zařadilo'])} {plural(autoSorted, PAYMENTS)} (převody mezi účty a kategorie z Air Bank).
           </p>
         )}
         {last && (
@@ -81,7 +83,7 @@ export function SortQueue({ data, commit, onClose, autoSorted }: Props) {
             group={group}
             left={`${pluralForm(waiting.length, ['Zbývá', 'Zbývají', 'Zbývá'])} ${plural(waiting.length, ['skupina', 'skupiny', 'skupin'])} (${plural(payments, PAYMENTS)})`}
             busy={busy}
-            onPick={(category, remember) => void assign(group, category, remember)}
+            onPick={(category) => void assign(group, category)}
             onSkip={() => setSkipped([...skipped, group.key])}
             onSplit={() => setSplit([...split, group.key])}
           />
@@ -103,15 +105,13 @@ function GroupCard(props: {
   group: SortGroup
   left: string
   busy: boolean
-  onPick: (category: Category, remember?: string) => void
+  onPick: (category: Category) => void
   onSkip: () => void
   onSplit: () => void
 }) {
   const { data, group, busy } = props
-  const [remember, setRemember] = useState(Boolean(group.ruleField))
-  const [ruleText, setRuleText] = useState(group.ruleText ?? '')
   const [showOther, setShowOther] = useState(false)
-  const [editRule, setEditRule] = useState(false)
+  const suggested = group.incoming ? suggestion(data, group.transactions[0]) : undefined
   const { main, other } = groupCategories(data, group)
   const count = group.transactions.length
   const top = useRef<HTMLParagraphElement>(null)
@@ -122,7 +122,7 @@ function GroupCard(props: {
   }, [])
 
   const button = (c: Category) => (
-    <button key={c.id} type="button" className="chip cat" disabled={busy} onClick={() => props.onPick(c, remember ? ruleText : undefined)}>
+    <button key={c.id} type="button" className={c.id === suggested?.category.id ? 'chip cat active' : 'chip cat'} disabled={busy} onClick={() => props.onPick(c)}>
       {c.name}
     </button>
   )
@@ -151,24 +151,12 @@ function GroupCard(props: {
         {count > 2 && <p className="hint">…a {plural(count - 2, ['další', 'další', 'dalších'])}</p>}
       </div>
 
-      {group.ruleField && (
+      {suggested && (
         <div className="stack-tight">
-          <Check
-            label={group.ruleField === 'ucet' ? 'Pamatovat si pro tento účet' : `Pamatovat si pro „${ruleText.trim() || group.ruleText}“`}
-            checked={remember}
-            onChange={setRemember}
-          />
-          {remember && group.ruleField === 'protistrana' && !editRule && (
-            <button type="button" className="btn-link plus" onClick={() => setEditRule(true)}>
-              Upravit text
-            </button>
-          )}
-          {remember && group.ruleField === 'protistrana' && editRule && (
-            <>
-              <input className="input" value={ruleText} onChange={(e) => setRuleText(e.target.value)} aria-label="Pamatovat si pro" />
-              <p className="hint">Příště se zařadí sama každá platba, jejíž protistrana tento text obsahuje. Zkrať ho třeba o město.</p>
-            </>
-          )}
+          <p className="hint">Návrh: {suggested.reason}</p>
+          <button type="button" className="btn btn-primary" disabled={busy} onClick={() => props.onPick(suggested.category)}>
+            Potvrdit: {suggested.category.name}
+          </button>
         </div>
       )}
 

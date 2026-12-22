@@ -29,6 +29,8 @@ const pay = (id: string, date: string, amount: number, extra: Partial<Transactio
   scope: 'firma',
   type: amount > 0 ? 'prijem' : 'vydaj',
   source: 'airbank-csv',
+  // příchozí platba potvrzená ve frontě jako Faktura (core/suggest.ts)
+  ...(amount > 0 ? { category: 'faktura' } : {}),
   ...extra,
 })
 

@@ -20,6 +20,12 @@ const withAccount = {
 }
 
 describe('parseCashflowData', () => {
+  it('pravidla třídění ze starších dat zahodí', () => {
+    const result = parseCashflowData(JSON.stringify({ ...minimal, rules: [{ id: 'r', field: 'protistrana', contains: 'x', category: 'jidlo', scope: 'osobni', createdFrom: 'seed' }] }))
+    expect(result.ok && 'rules' in result.data).toBe(false)
+    expect(result.ok && result.data.settings.airbankCategoryMap).toEqual({})
+  })
+
   it('načte minimální soubor a doplní chybějící části', () => {
     const result = parseCashflowData(JSON.stringify(minimal))
     expect(result.ok).toBe(true)

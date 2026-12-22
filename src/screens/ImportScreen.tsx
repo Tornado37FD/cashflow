@@ -12,11 +12,11 @@ import { isFakturoidCsv, isFakturoidExpensesCsv, readFakturoidCsv, readFakturoid
 import { dateToInput, formatAmount, formatCzk, formatCzkValue, formatDate, formatIsoDate, formatMoney, parseAmount, parseInputDate, plural, pluralForm } from '../core/format.ts'
 import { applyImport, candidateAccounts, importedSummary, matchAccount, previewPart, type ImportItem, type PartPreview } from '../core/importer.ts'
 import { defaultVatFrom, importExpenses, importInvoices, invoiceEffects, syncInvoices, type InvoiceEffects } from '../core/invoices.ts'
-import { autoSort, unsortedGroups } from '../core/sorting.ts'
+import { autoSort } from '../core/sorting.ts'
 import { clearImported, importedCounts } from '../core/clearImport.ts'
 import type { Account, CashflowData, Expense, Invoice } from '../core/schema.ts'
 import { AccountForm } from './BalanceForms.tsx'
-import { CategoriesCard, RulesCard } from './Categories.tsx'
+import { BankCategoriesCard, CategoriesCard } from './Categories.tsx'
 import { ErrorList } from './ErrorList.tsx'
 import { InvestStep } from './Investments.tsx'
 import { SortQueue } from './SortQueue.tsx'
@@ -177,7 +177,7 @@ export function ImportScreen({ data, canEdit, commit }: Props) {
   const unsorted = data.transactions.filter((t) => !t.category).length
   const suggestions = done ? detectRecurring(data, today).length : 0
 
-  // Před frontou zařadit, co jde samo (třeba platby z dřívějška, na které sedí nové pravidlo).
+  // Před frontou zařadit, co jde samo (třeba výdaje s nově spárovanou kategorií z Air Bank).
   const startSorting = async () => {
     setBusy(true)
     setError(null)
@@ -254,7 +254,7 @@ export function ImportScreen({ data, canEdit, commit }: Props) {
             <span className="card-head-side warn">{plural(unsorted, PAYMENTS)}</span>
           </div>
           <p className="muted">
-            {plural(unsortedGroups(data).length, ['protistrana', 'protistrany', 'protistran'])}. Zařadíš je jedním klepnutím a aplikace si to může zapamatovat na příště.
+            Výdaje bez kategorie z Air Bank a příchozí platby. U příchozích je předvybraný návrh, stačí ho potvrdit.
           </p>
           {error && !files && <p className="warn">{error}</p>}
           <button className="btn btn-primary" disabled={busy || !canEdit} onClick={() => void startSorting()}>
@@ -388,8 +388,8 @@ export function ImportScreen({ data, canEdit, commit }: Props) {
       )}
 
       {!files && <ImportedSummary data={data} />}
+      {!files && <BankCategoriesCard data={data} canEdit={canEdit} commit={commit} />}
       {!files && <CategoriesCard data={data} canEdit={canEdit} commit={commit} />}
-      {!files && <RulesCard data={data} canEdit={canEdit} commit={commit} />}
       {!files && canEdit && <ClearImport data={data} commit={commit} onCleared={() => setDone(null)} />}
 
       {sorting !== null && <SortQueue data={data} commit={commit} autoSorted={sorting} onClose={() => setSorting(null)} />}
@@ -598,7 +598,7 @@ function ClearImport({ data, commit, onCleared }: { data: CashflowData; commit: 
     <section className="card stack">
       <h2>Smazat importovaná data</h2>
       <p className="muted">
-        Smaže platby z výpisů a faktury a náklady z Fakturoidu ({what}). Účty, aktiva, rezervy, kategorie, pravidla a pravidelné platby zůstanou. Z rezerv se odečte jen to, co do nich přidal import.
+        Smaže platby z výpisů a faktury a náklady z Fakturoidu ({what}). Účty, aktiva, rezervy, kategorie a pravidelné platby zůstanou. Z rezerv se odečte jen to, co do nich přidal import.
       </p>
       {error && <p className="warn">{error}</p>}
       <button type="button" className="btn btn-danger" disabled={busy} onClick={() => (armed ? void clear() : setArmed(true))} onBlur={() => setArmed(false)}>

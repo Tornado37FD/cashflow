@@ -10,7 +10,7 @@ import { newId } from './edit.ts'
 import { syncEnvelopes } from './envelopes.ts'
 import { invoiceCzk } from './receivables.ts'
 import type { CashflowData, Expense, Invoice, Reserve, Transaction } from './schema.ts'
-import { categorize, normalize } from './sorting.ts'
+import { normalize } from './sorting.ts'
 
 const round2 = (n: number) => Math.round(n * 100) / 100
 
@@ -95,52 +95,67 @@ function sameParty(client: string, counterparty: string | undefined): boolean {
 const symbol = (s: string | undefined) => (s ?? '').replace(/[^0-9]/g, '').replace(/^0+/, '')
 const days = (a: string, b: string) => Math.abs(Date.parse(a) - Date.parse(b)) / 86_400_000
 
+/** Faktury bez platby k párování: napřed zaplacené ve Fakturoidu (datum úhrady je známé), pak čekající od nejstarší. */
+function openInvoices(data: CashflowData): Invoice[] {
+  return data.invoices
+    .filter((i) => !i.paymentTransactionId && i.status !== 'stornovano')
+    .sort((a, b) => Number(a.status !== 'zaplaceno') - Number(b.status !== 'zaplaceno') || a.issuedOn.localeCompare(b.issuedOn))
+}
+
 /**
- * Spáruje faktury s příchozími platbami na podnikatelský účet: podle variabilního symbolu,
- * jinak podle částky a protistrany (u čekající faktury platba od data vystavení, u faktury
- * zaplacené ve Fakturoidu platba ±3 dny od data úhrady). Spárovaná faktura je zaplacená
- * a platba dostane kategorii Faktura.
+ * Platba k faktuře: podle variabilního symbolu, jinak podle částky a protistrany (u čekající faktury
+ * platba od data vystavení, u faktury zaplacené ve Fakturoidu platba ±3 dny od data úhrady).
+ */
+function paymentFor(invoice: Invoice, payments: Transaction[]): Transaction | undefined {
+  const vs = symbol(invoice.variableSymbol)
+  return (
+    (vs ? payments.find((t) => symbol(t.variableSymbol) === vs) : undefined) ??
+    payments.find(
+      (t) =>
+        t.currency === invoice.currency &&
+        Math.abs(t.amount - invoice.total) < 0.01 &&
+        sameParty(invoice.client, t.counterparty) &&
+        (invoice.status === 'zaplaceno' && invoice.paidOn ? days(t.date, invoice.paidOn) <= 3 : t.date >= invoice.issuedOn),
+    )
+  )
+}
+
+const isFirmIncome = (data: CashflowData, t: Transaction) =>
+  t.source === 'airbank-csv' && t.amount > 0 && data.accounts.some((a) => a.id === t.accountId && a.scope === 'firma')
+
+/** Faktura, kterou příchozí platba nejspíš platí (návrh ve frontě k roztřídění, core/suggest.ts). */
+export function invoiceForPayment(data: CashflowData, t: Transaction): Invoice | undefined {
+  if (!isFirmIncome(data, t)) return undefined
+  return openInvoices(data).find((i) => paymentFor(i, [t]))
+}
+
+/**
+ * Spáruje faktury s platbami, které uživatel ve frontě potvrdil jako Fakturu (příchozí na
+ * podnikatelský účet). Spárovaná faktura je zaplacená.
  */
 export function pairPayments(data: CashflowData): CashflowData {
   const claimed = new Set(data.invoices.map((i) => i.paymentTransactionId).filter(Boolean))
-  const firmAccounts = new Set(data.accounts.filter((a) => a.scope === 'firma').map((a) => a.id))
-  const income = (t: Transaction) => !t.category || findCategory(data.categories, t.category)?.kind === 'prijem'
+  const faktura = findCategory(data.categories, 'faktura')?.id
+  if (!faktura) return data
   const payments = data.transactions
-    .filter((t) => t.source === 'airbank-csv' && t.amount > 0 && firmAccounts.has(t.accountId) && !claimed.has(t.id) && income(t))
+    .filter((t) => t.category === faktura && isFirmIncome(data, t) && !claimed.has(t.id))
     .sort((a, b) => a.date.localeCompare(b.date))
-  // Napřed faktury zaplacené ve Fakturoidu (datum úhrady je známé), pak čekající od nejstarší.
-  const open = data.invoices
-    .filter((i) => !i.paymentTransactionId && i.status !== 'stornovano')
-    .sort((a, b) => Number(a.status !== 'zaplaceno') - Number(b.status !== 'zaplaceno') || a.issuedOn.localeCompare(b.issuedOn))
 
-  const used = new Map<string, Transaction>() // id platby → platba
+  const used = new Set<string>() // id plateb
   const links = new Map<string, Transaction>() // id faktury → platba
-  for (const invoice of open) {
-    const free = payments.filter((t) => !used.has(t.id))
-    const vs = symbol(invoice.variableSymbol)
-    const match =
-      (vs ? free.find((t) => symbol(t.variableSymbol) === vs) : undefined) ??
-      free.find(
-        (t) =>
-          t.currency === invoice.currency &&
-          Math.abs(t.amount - invoice.total) < 0.01 &&
-          sameParty(invoice.client, t.counterparty) &&
-          (invoice.status === 'zaplaceno' && invoice.paidOn ? days(t.date, invoice.paidOn) <= 3 : t.date >= invoice.issuedOn),
-      )
+  for (const invoice of openInvoices(data)) {
+    const match = paymentFor(invoice, payments.filter((t) => !used.has(t.id)))
     if (!match) continue
-    used.set(match.id, match)
+    used.add(match.id)
     links.set(invoice.id, match)
   }
   if (links.size === 0) return data
-
-  const category = findCategory(data.categories, 'faktura')
   return {
     ...data,
     invoices: data.invoices.map((i) => {
       const t = links.get(i.id)
       return t ? { ...i, status: 'zaplaceno' as const, paidOn: i.paidOn ?? t.date, paymentTransactionId: t.id } : i
     }),
-    transactions: data.transactions.map((t) => (used.has(t.id) && category && t.category !== category.id ? categorize(t, category) : t)),
   }
 }
 

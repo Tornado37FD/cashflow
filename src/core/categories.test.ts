@@ -40,3 +40,19 @@ describe('správa kategorií', () => {
     expect(() => removeCategory(used, own.id)).toThrow('používá (1×)')
   })
 })
+
+describe('párování kategorií z Air Bank', () => {
+  it('ukáže kategorie z výpisu a jinak pojmenovanou spáruje, nezařazené výdaje se hned zařadí', async () => {
+    const { bankCategories, setBankCategory } = await import('./categories.ts')
+    const t = (id: string, amount: number, bankCategory: string) => ({ id, date: '2099-01-02', amount, currency: 'CZK', accountId: 'a', bankCategory, scope: 'osobni' as const, type: 'vydaj' as const, source: 'airbank-csv' as const })
+    const data = { ...base, transactions: [t('a', -100, 'Potraviny'), t('b', -50, 'Potraviny'), t('c', -20, 'Jídlo')] }
+    expect(bankCategories(data)).toEqual([
+      { name: 'Potraviny', count: 2, sameName: false, categoryId: undefined },
+      { name: 'Jídlo', count: 1, sameName: true, categoryId: 'jidlo' },
+    ])
+    const mapped = setBankCategory(data, 'Potraviny', 'jidlo')
+    expect(mapped.settings.airbankCategoryMap).toEqual({ Potraviny: 'jidlo' })
+    expect(mapped.transactions.filter((x) => x.category === 'jidlo').map((x) => x.id)).toEqual(['a', 'b', 'c'])
+    expect(setBankCategory(mapped, 'potraviny', undefined).settings.airbankCategoryMap).toEqual({})
+  })
+})

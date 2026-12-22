@@ -2,23 +2,23 @@
 //
 // Výchozí kategorie (core/starter.ts) jdou jen přejmenovat: aplikace je při načtení doplní zpět
 // a některé (DPH, Faktura, Hotovost…) používá i výpočet. Vlastní kategorie jde smazat, jen když ji
-// nic nepoužívá (platby, pravidla, pravidelné platby, obálky).
+// nic nepoužívá (platby, pravidelné platby, obálky, párování kategorií z Air Bank).
 import { findCategory } from './calc.ts'
 import { newId } from './edit.ts'
 import type { CashflowData, Category } from './schema.ts'
-import { normalize } from './sorting.ts'
+import { autoSort, bankCategoryFor, normalize } from './sorting.ts'
 import { STARTER_CATEGORIES } from './starter.ts'
 
 export const isStarterCategory = (c: Category) => STARTER_CATEGORIES.some((s) => s.id === c.id)
 
-/** Kolikrát je kategorie použitá (platby, pravidla, pravidelné platby, obálky). */
+/** Kolikrát je kategorie použitá (platby, pravidelné platby, obálky, párování z Air Bank). */
 export function categoryUsage(data: CashflowData, id: string): number {
   const is = (ref: string | undefined) => ref !== undefined && findCategory(data.categories, ref)?.id === id
   return (
     data.transactions.filter((t) => is(t.category)).length +
-    data.rules.filter((r) => is(r.category)).length +
     data.recurring.filter((r) => is(r.category)).length +
-    data.settings.envelopes.filter((e) => is(e.categoryId)).length
+    data.settings.envelopes.filter((e) => is(e.categoryId)).length +
+    Object.values(data.settings.airbankCategoryMap).filter(is).length
   )
 }
 
@@ -47,7 +47,34 @@ export function removeCategory(data: CashflowData, id: string): CashflowData {
   if (!category) return data
   if (isStarterCategory(category)) throw new Error('Výchozí kategorie se nedá smazat, jen přejmenovat.')
   const used = categoryUsage(data, id)
-  if (used > 0) throw new Error(`Kategorie se používá (${used}×), nejdřív platby a pravidla přeřaď jinam.`)
+  if (used > 0) throw new Error(`Kategorie se používá (${used}×), nejdřív platby přeřaď jinam.`)
   return { ...data, categories: data.categories.filter((c) => c.id !== id) }
 }
 
+
+export type BankCategory = { name: string; count: number; categoryId?: string; sameName: boolean }
+
+/** „Kategorie plateb“ z Air Bank, které jsou v datech, a ke které kategorii v aplikaci patří. */
+export function bankCategories(data: CashflowData): BankCategory[] {
+  const counts = new Map<string, { name: string; count: number }>()
+  for (const t of data.transactions) {
+    const name = t.bankCategory?.trim()
+    if (!name) continue
+    const entry = counts.get(normalize(name)) ?? { name, count: 0 }
+    entry.count++
+    counts.set(normalize(name), entry)
+  }
+  return [...counts.values()]
+    .map(({ name, count }) => {
+      const sameName = data.categories.some((c) => normalize(c.name) === normalize(name))
+      return { name, count, sameName, categoryId: bankCategoryFor(data, name)?.id }
+    })
+    .sort((a, b) => b.count - a.count)
+}
+
+/** Spáruje kategorii z Air Bank s kategorií v aplikaci (bez `categoryId` párování zruší). Nezařazené výdaje se hned zařadí. */
+export function setBankCategory(data: CashflowData, name: string, categoryId: string | undefined): CashflowData {
+  const map = Object.fromEntries(Object.entries(data.settings.airbankCategoryMap).filter(([k]) => normalize(k) !== normalize(name)))
+  if (categoryId) map[name] = categoryId
+  return autoSort({ ...data, settings: { ...data.settings, airbankCategoryMap: map } }).data
+}

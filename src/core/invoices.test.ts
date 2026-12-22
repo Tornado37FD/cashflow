@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { SAMPLE_EXPENSES_CSV, SAMPLE_INVOICES_CSV } from './fakturoid.fixtures.ts'
 import { readFakturoidCsv, readFakturoidExpensesCsv } from './fakturoid.ts'
-import { defaultVatFrom, importExpenses, importInvoices, invoiceEffects, pairPayments, syncInvoices, syncVatReserve, vatReserveOf } from './invoices.ts'
+import { defaultVatFrom, importExpenses, importInvoices, invoiceEffects, invoiceForPayment, pairPayments, syncInvoices, syncVatReserve, vatReserveOf } from './invoices.ts'
+import { suggestion } from './suggest.ts'
 import { receivables, receivablesTotal } from './receivables.ts'
 import { cashflowDataSchema, type CashflowData, type Invoice, type Transaction } from './schema.ts'
 import { STARTER_CATEGORIES } from './starter.ts'
@@ -34,6 +35,8 @@ const pay = (id: string, date: string, amount: number, extra: Partial<Transactio
   type: amount < 0 ? 'vydaj' : 'prijem',
   source: 'airbank-csv',
   counterparty: 'FIKTIVNI ODBERATEL SRO',
+  // příchozí platba potvrzená ve frontě jako Faktura (core/suggest.ts)
+  ...(amount > 0 ? { category: 'faktura' } : {}),
   ...extra,
 })
 
@@ -66,11 +69,32 @@ describe('import faktur', () => {
 })
 
 describe('párování s platbami', () => {
-  it('podle variabilního symbolu, platba dostane kategorii Faktura', () => {
+  it('nepotvrzenou platbu nepáruje, jen ji navrhne jako fakturu', () => {
+    const t = pay('p1', '2026-12-12', 12000, { variableSymbol: '2026101', counterparty: 'Někdo jiný', category: undefined })
+    const data = { ...imported(), transactions: [t] }
+    expect(pairPayments(data)).toBe(data)
+    expect(invoiceForPayment(data, t)?.number).toBe('2026101')
+    expect(suggestion(data, t)).toMatchObject({ category: { id: 'faktura' }, reason: 'faktura 2026101' })
+  })
+
+  it('návrh pro příchozí platbu: převod z vlastního účtu, kategorie z Air Bank, jinak nic', () => {
+    const accounts = [
+      { ...base.accounts[0], accountNumber: '2222222222/3030' },
+      { ...base.accounts[1], accountNumber: '1111111111/3030' },
+    ]
+    const data = { ...imported(), accounts }
+    const transfer = pay('t', '2026-12-12', 5000, { accountId: 'osobni', scope: 'osobni', counterpartyAccount: '2222222222/3030', category: undefined })
+    expect(suggestion(data, transfer)).toMatchObject({ category: { id: 'vyber-z-firmy' }, reason: 'převod z vlastního účtu' })
+    const bonus = pay('b', '2026-12-12', 777, { accountId: 'osobni', scope: 'osobni', bankCategory: 'bonus', category: undefined })
+    expect(suggestion(data, bonus)).toMatchObject({ category: { id: 'bonus' }, reason: 'podle kategorie v Air Bank' })
+    expect(suggestion(data, pay('x', '2026-12-12', 3, { accountId: 'osobni', scope: 'osobni', category: undefined }))).toBeUndefined()
+    expect(suggestion(data, pay('y', '2026-12-12', -3))).toBeUndefined()
+  })
+
+  it('potvrzenou platbu spáruje podle variabilního symbolu', () => {
     const data = { ...imported(), transactions: [pay('p1', '2026-12-12', 12000, { variableSymbol: '2026101', counterparty: 'Někdo jiný' })] }
     const next = pairPayments(data)
     expect(byNumber(next, '2026101')).toMatchObject({ status: 'zaplaceno', paidOn: '2026-12-12', paymentTransactionId: 'p1' })
-    expect(next.transactions[0]).toMatchObject({ category: 'faktura', type: 'prijem', scope: 'firma' })
   })
 
   it('bez VS podle částky a protistrany, nejstarší čekající faktura první', () => {

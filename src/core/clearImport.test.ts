@@ -11,7 +11,6 @@ const data = cashflowDataSchema.parse({
     { id: 'dph', name: 'DPH k odvodu', scope: 'firma', amount: 25000 },
     { id: 'dane', name: 'Daně a odvody', scope: 'firma', amount: 9000 },
   ],
-  rules: [{ id: 'r', field: 'protistrana', contains: 'Fiktivní', category: 'jidlo', scope: 'osobni', createdFrom: 'oprava' }],
   transactions: [
     { id: 'p1', date: '2099-01-10', amount: 121000, currency: 'CZK', accountId: 'a', scope: 'firma', type: 'prijem', source: 'airbank-csv', category: 'faktura' },
     { id: 'p2', date: '2099-01-15', amount: -2000, currency: 'CZK', accountId: 'a', scope: 'firma', type: 'vydaj', source: 'airbank-csv', category: 'dane-a-odvody', reserveDeducted: { reserveId: 'dane', amount: -2000 } },
@@ -39,6 +38,5 @@ describe('smazání importu', () => {
     expect(next.lastImport).toBeUndefined()
     expect(next.accounts).toEqual(data.accounts)
     expect(next.assets).toEqual(data.assets)
-    expect(next.rules).toEqual(data.rules)
   })
 })

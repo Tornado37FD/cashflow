@@ -33,6 +33,8 @@ const settings = z.looseObject({
   taxMode: z.enum(['pausal60', 'skutecne']).default('pausal60'),
   // Daň z pasivního příjmu (dividendy, nájem) pro finanční svobodu. Úroky chodí už zdaněné.
   passiveTaxRate: z.number().default(0.15),
+  // „Kategorie plateb“ z Air Bank → id kategorie, jen když se názvy liší (core/sorting.ts).
+  airbankCategoryMap: z.record(z.string(), z.string()).default({}),
 })
 
 const account = z.looseObject({
@@ -113,15 +115,6 @@ const category = z.looseObject({
   passive: z.boolean().optional(),
 })
 
-const rule = z.looseObject({
-  id: z.string(),
-  field: z.enum(['protistrana', 'zprava', 'ucet']),
-  contains: z.string(),
-  category: z.string(),
-  scope,
-  createdFrom: z.enum(['seed', 'oprava']),
-})
-
 const transaction = z.looseObject({
   id: z.string(),
   date: z.string(),
@@ -200,7 +193,6 @@ export const cashflowDataSchema = z.looseObject({
   recurring: z.array(recurring).default([]),
   categories: z.array(category).default([]),
   budgets: z.record(z.string(), z.number()).default({}),
-  rules: z.array(rule).default([]),
   transactions: z.array(transaction).default([]),
   invoices: z.array(invoice).default([]),
   expenses: z.array(expense).default([]),
@@ -220,7 +212,6 @@ export type Reserve = z.infer<typeof reserve>
 export type Envelope = z.infer<typeof envelope>
 export type Recurring = z.infer<typeof recurring>
 export type Category = z.infer<typeof category>
-export type Rule = z.infer<typeof rule>
 export type Transaction = z.infer<typeof transaction>
 export type Invoice = z.infer<typeof invoice>
 export type Expense = z.infer<typeof expense>
@@ -239,7 +230,6 @@ const SECTION_NAMES: Record<string, string> = {
   recurring: 'Pravidelné platby',
   categories: 'Kategorie',
   budgets: 'Rozpočty',
-  rules: 'Pravidla',
   transactions: 'Transakce',
   invoices: 'Faktury',
   expenses: 'Náklady',
@@ -275,7 +265,12 @@ export function parseCashflowData(text: string): ParseResult {
     return { ok: false, errors: ['Soubor není platný JSON.'] }
   }
   const result = cashflowDataSchema.safeParse(json)
-  if (result.success) return { ok: true, data: result.data }
+  if (result.success) {
+    // Pravidla třídění aplikace už nemá (kategorie se zadávají v Air Bank), ze starších dat pryč.
+    const data = { ...result.data }
+    delete (data as Record<string, unknown>).rules
+    return { ok: true, data }
+  }
   const errors = result.error.issues.map((issue) => `${describePath(issue.path)}: ${friendlyMessage(issue.message)}`)
   if (errors.length > MAX_ERRORS) {
     const rest = errors.length - MAX_ERRORS
