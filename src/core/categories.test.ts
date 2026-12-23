@@ -55,4 +55,15 @@ describe('párování kategorií z Air Bank', () => {
     expect(mapped.transactions.filter((x) => x.category === 'jidlo').map((x) => x.id)).toEqual(['a', 'b', 'c'])
     expect(setBankCategory(mapped, 'potraviny', undefined).settings.airbankCategoryMap).toEqual({})
   })
+
+  it('propojit kategorii ve frontě a vrátit zpět', async () => {
+    const { linkBankCategory, undoLink } = await import('./categories.ts')
+    const t = (id: string, amount: number, bankCategory: string) => ({ id, date: '2099-01-02', amount, currency: 'CZK', accountId: 'a', bankCategory, scope: 'osobni' as const, type: 'vydaj' as const, source: 'airbank-csv' as const })
+    const data = { ...base, transactions: [t('a', -100, 'Kultura'), t('b', -50, 'kultura'), t('c', -20, 'Zvířata')] }
+    const linked = linkBankCategory(data, 'Kultura', 'zabava-a-sport')
+    expect(linked.changed).toEqual(['a', 'b'])
+    const back = undoLink(linked.data, 'Kultura', linked.changed)
+    expect(back.settings.airbankCategoryMap).toEqual({})
+    expect(back.transactions.every((x) => !x.category)).toBe(true)
+  })
 })

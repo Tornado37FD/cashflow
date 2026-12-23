@@ -33,6 +33,7 @@ type Done = {
   added: number
   sorted: number
   duplicates: number
+  refreshed: number
   invoices: { added: number; updated: number } | null
   expenses: { added: number; updated: number } | null
   effects: InvoiceEffects
@@ -121,12 +122,14 @@ export function ImportScreen({ data, canEdit, commit }: Props) {
   const withRows = (files ?? []).filter((f) => f.part.rows.length > 0)
   const unassigned = withRows.filter((f) => !accountOf(f))
   const freshCount = [...previews.values()].reduce((sum, p) => sum + p.fresh.length, 0)
+  const refreshCount = new Set([...previews.values()].flatMap((p) => p.refresh.map((r) => r.id))).size
   const invoicePreview = invoiceFile ? importInvoices(data, invoiceFile.invoices) : null
   const invoiceCount = invoicePreview ? invoicePreview.added + invoicePreview.updated : 0
   const expensePreview = expenseFile ? importExpenses(data, expenseFile.expenses) : null
   const expenseCount = expensePreview ? expensePreview.added + expensePreview.updated : 0
   const saveParts = [
     freshCount > 0 && plural(freshCount, NEW_PAYMENTS),
+    refreshCount > 0 && `kategorie z Air Bank u ${plural(refreshCount, ['čekající platby', 'čekajících plateb', 'čekajících plateb'])}`,
     invoiceCount > 0 && plural(invoiceCount, INVOICES),
     expenseCount > 0 && plural(expenseCount, EXPENSES),
   ].filter(Boolean)
@@ -158,6 +161,7 @@ export function ImportScreen({ data, canEdit, commit }: Props) {
         added: payments?.added ?? 0,
         sorted: payments?.sorted ?? 0,
         duplicates: payments?.duplicates ?? 0,
+        refreshed: payments?.refreshed ?? 0,
         invoices: invoices && { added: invoices.added, updated: invoices.updated },
         expenses: expenses && { added: expenses.added, updated: expenses.updated },
         effects: invoiceEffects(data, synced),
@@ -215,6 +219,11 @@ export function ImportScreen({ data, canEdit, commit }: Props) {
           {done.duplicates > 0 && (
             <p className="muted">
               {plural(done.duplicates, ['platba už v datech byla', 'platby už v datech byly', 'plateb už v datech bylo'])}, nic se nezdvojilo.
+            </p>
+          )}
+          {done.refreshed > 0 && (
+            <p>
+              Kategorie z Air Bank doplněná u {plural(done.refreshed, ['čekající platby', 'čekajících plateb', 'čekajících plateb'])}. Co šlo, se rovnou zařadilo.
             </p>
           )}
           {done.invoices && (

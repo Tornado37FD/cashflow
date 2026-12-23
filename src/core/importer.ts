@@ -77,18 +77,23 @@ export function toTransaction(data: CashflowData, account: Account, row: BankRow
 export type PartPreview = {
   fresh: Transaction[] // nové, nejnovější první
   duplicates: number // už jsou v datech (nebo dvakrát ve vybraných souborech)
+  refresh: { id: string; bankCategory: string }[] // čekající platby, kterým se doplní nebo změní kategorie z Air Bank
   from?: string // nejstarší a nejnovější datum v souboru
   to?: string
 }
 
 /** Co by import části souboru udělal. `seen` = id už přidaná z dřívějších vybraných souborů. */
 export function previewPart(data: CashflowData, part: BankFilePart, account: Account, seen = new Set<string>()): PartPreview {
-  const existing = new Set(data.transactions.map((t) => t.id))
+  const existing = new Map(data.transactions.map((t) => [t.id, t]))
   const fresh: Transaction[] = []
+  const refresh: PartPreview['refresh'] = []
   let duplicates = 0
   for (const row of part.rows) {
     const t = toTransaction(data, account, row, part.fileName)
-    if (existing.has(t.id) || seen.has(t.id)) {
+    const old = existing.get(t.id)
+    // Opakovaný import doplní kategorii z Air Bank jen platbám ve frontě, ručně roztříděné nemění.
+    if (old && !old.category && t.bankCategory && t.bankCategory !== old.bankCategory) refresh.push({ id: t.id, bankCategory: t.bankCategory })
+    if (old || seen.has(t.id)) {
       duplicates++
       continue
     }
@@ -97,7 +102,7 @@ export function previewPart(data: CashflowData, part: BankFilePart, account: Acc
   }
   fresh.sort((a, b) => b.date.localeCompare(a.date))
   const dates = part.rows.map((r) => r.date).sort()
-  return { fresh, duplicates, from: dates[0], to: dates.at(-1) }
+  return { fresh, duplicates, refresh, from: dates[0], to: dates.at(-1) }
 }
 
 export type ImportItem = { part: BankFilePart; account: Account }
@@ -105,8 +110,9 @@ export type ImportItem = { part: BankFilePart; account: Account }
 export type ImportResult = {
   data: CashflowData
   added: number // nových plateb
-  sorted: number // z toho zařazených samo (bankomat, převody mezi účty, pravidla)
+  sorted: number // z toho zařazených samo (bankomat, převody mezi účty, kategorie z Air Bank)
   duplicates: number
+  refreshed: number // čekajících plateb s doplněnou kategorií z Air Bank
 }
 
 /**
@@ -116,19 +122,22 @@ export type ImportResult = {
 export function applyImport(data: CashflowData, items: ImportItem[], date: string): ImportResult {
   const seen = new Set<string>()
   const added: Transaction[] = []
+  const refresh = new Map<string, string>()
   let duplicates = 0
   let accounts = data.accounts
   for (const { part, account } of items) {
     const preview = previewPart(data, part, account, seen)
     added.push(...preview.fresh)
     duplicates += preview.duplicates
+    for (const r of preview.refresh) refresh.set(r.id, r.bankCategory)
     if (part.accountNumber && !account.accountNumber) {
       accounts = accounts.map((a) => (a.id === account.id ? { ...a, accountNumber: part.accountNumber } : a))
     }
   }
   added.sort((a, b) => a.date.localeCompare(b.date))
   // Třídí se až s doplněnými čísly účtů, ať se poznají převody i mezi právě nahranými soubory.
-  const { data: next } = autoSort({ ...data, accounts, transactions: [...data.transactions, ...added] })
+  const existing = data.transactions.map((t) => (refresh.has(t.id) ? { ...t, bankCategory: refresh.get(t.id) } : t))
+  const { data: next } = autoSort({ ...data, accounts, transactions: [...existing, ...added] })
   const addedIds = new Set(added.map((t) => t.id))
   const sorted = next.transactions.filter((t) => addedIds.has(t.id) && t.category).length
   return {
@@ -136,6 +145,7 @@ export function applyImport(data: CashflowData, items: ImportItem[], date: strin
     added: added.length,
     sorted,
     duplicates,
+    refreshed: refresh.size,
   }
 }
 

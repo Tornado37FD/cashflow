@@ -145,3 +145,36 @@ describe('kategorie z Air Bank', () => {
     expect(result.data.transactions[0].bankCategory).toBeDefined()
   })
 })
+
+describe('opakovaný import a kategorie z Air Bank', () => {
+  const line = (ref: string, category: string, amount = '-100,00') =>
+    airbankLine({ 'Datum provedení': '08/12/2026', 'Kategorie plateb': category, 'Měna účtu': 'CZK', 'Částka v měně účtu': amount, 'Název protistrany': `Fiktivní obchod ${ref}`, 'Referenční číslo': ref, 'Zaúčtováno': 'Ano' })
+  const part = (...lines: string[]) => {
+    const parsed = readAirBankCsv(SAMPLE_FILE, [AIRBANK_HEADER, ...lines].join('\n'))
+    if (!parsed.ok) throw new Error(parsed.error)
+    return parsed.parts[0]
+  }
+
+  it('doplní kategorii čekajícím platbám a zařadí je, ručně roztříděné nemění, nic nezdvojí', () => {
+    const a = account('a')
+    const first = applyImport(data([a]), [{ part: part(line('1', ''), line('2', ''), line('3', '')), account: a }], DAY).data
+    const manual = { ...first, transactions: first.transactions.map((t) => (t.counterparty === 'Fiktivní obchod 3' ? { ...t, category: 'bydleni', type: 'vydaj' as const } : t)) }
+    const again = part(line('1', 'Jídlo'), line('2', 'Neznámá skupina'), line('3', 'Jídlo'))
+    expect(previewPart(manual, again, a).refresh).toHaveLength(2)
+    const result = applyImport(manual, [{ part: again, account: a }], DAY)
+    expect(result).toMatchObject({ added: 0, duplicates: 3, refreshed: 2 })
+    const by = Object.fromEntries(result.data.transactions.map((t) => [t.counterparty, t]))
+    expect(by['Fiktivní obchod 1']).toMatchObject({ bankCategory: 'Jídlo', category: 'jidlo' })
+    expect(by['Fiktivní obchod 2']).toMatchObject({ bankCategory: 'Neznámá skupina' })
+    expect(by['Fiktivní obchod 2'].category).toBeUndefined()
+    expect(by['Fiktivní obchod 3']).toMatchObject({ category: 'bydleni' })
+    expect(by['Fiktivní obchod 3'].bankCategory).toBeUndefined()
+  })
+
+  it('kategorie není součástí id pro deduplikaci', () => {
+    const a = account('a')
+    const without = previewPart(data([a]), part(line('1', '')), a).fresh[0]
+    const withCategory = previewPart(data([a]), part(line('1', 'Jídlo')), a).fresh[0]
+    expect(withCategory.id).toBe(without.id)
+  })
+})

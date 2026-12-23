@@ -133,10 +133,14 @@ export function invoiceForPayment(data: CashflowData, t: Transaction): Invoice |
  * Spáruje faktury s platbami, které uživatel ve frontě potvrdil jako Fakturu (příchozí na
  * podnikatelský účet). Spárovaná faktura je zaplacená.
  */
-export function pairPayments(data: CashflowData): CashflowData {
+export function pairPayments(input: CashflowData): CashflowData {
+  const faktura = findCategory(input.categories, 'faktura')?.id
+  if (!faktura) return input
+  // Platba vrácená do fronty nebo přeřazená jinam (třeba „Zpět“) fakturu uvolní, ať jde znovu navrhnout.
+  const category = new Map(input.transactions.map((t) => [t.id, t.category]))
+  const released = (i: Invoice) => i.paymentTransactionId && category.has(i.paymentTransactionId) && category.get(i.paymentTransactionId) !== faktura
+  const data = input.invoices.some(released) ? { ...input, invoices: input.invoices.map((i) => (released(i) ? { ...i, paymentTransactionId: null } : i)) } : input
   const claimed = new Set(data.invoices.map((i) => i.paymentTransactionId).filter(Boolean))
-  const faktura = findCategory(data.categories, 'faktura')?.id
-  if (!faktura) return data
   const payments = data.transactions
     .filter((t) => t.category === faktura && isFirmIncome(data, t) && !claimed.has(t.id))
     .sort((a, b) => a.date.localeCompare(b.date))

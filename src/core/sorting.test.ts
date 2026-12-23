@@ -3,7 +3,7 @@ import { applyImport } from './importer.ts'
 import { readAirBankCsv } from './airbank.ts'
 import { SAMPLE_CSV, SAMPLE_FILE } from './airbank.fixtures.ts'
 import { cashflowDataSchema, type Account, type CashflowData, type Transaction } from './schema.ts'
-import { assignGroup, autoSort, bankCategoryFor, groupCategories, ownTransferCategory, splitGroup, undoAssignment, unsortedGroups } from './sorting.ts'
+import { assignGroup, autoSort, bankCategoryFor, groupCategories, ownTransferCategory, queueReason, queueSummary, sameCounterpartyGroup, splitGroup, undoAssignment, unsortedGroups } from './sorting.ts'
 import { STARTER_CATEGORIES } from './starter.ts'
 
 // Vymyšlené účty a platby.
@@ -162,5 +162,44 @@ describe('import s tříděním', () => {
     const imported = applyImport(d, [{ part: result.parts[0], account: own }], '2026-12-10')
     expect(imported).toMatchObject({ added: 4, sorted: 1 }) // jen bankomat
     expect(imported.data.transactions.find((t) => t.amount === 15000)?.category).toBeUndefined()
+  })
+})
+
+describe('důvody ve frontě a souhrn', () => {
+  it('příchozí, bez kategorie v Air Bank, neznámá kategorie', () => {
+    const inc = tx('os', 1000, { bankCategory: 'Jídlo' })
+    const none = tx('os', -100)
+    const unknown1 = tx('os', -200, { bankCategory: 'Kultura' })
+    const unknown2 = tx('os', -300, { bankCategory: 'kultura ' })
+    const other = tx('os', -50, { bankCategory: 'Zvířata' })
+    const done = tx('os', -10, { category: 'jidlo' })
+    const d = data([inc, none, unknown1, unknown2, other, done])
+    expect(queueReason(d, inc)).toBe('prichozi')
+    expect(queueReason(d, none)).toBe('bez-kategorie')
+    expect(queueReason(d, unknown1)).toBe('nezname')
+    expect(queueSummary(d)).toEqual({
+      counts: { prichozi: 1, 'bez-kategorie': 1, nezname: 3 },
+      unknown: [
+        { name: 'Kultura', count: 2 },
+        { name: 'Zvířata', count: 1 },
+      ],
+    })
+  })
+
+  it('stejná protistrana naráz: všechny čekající příchozí od ní, jen ve stejném pohledu', () => {
+    const a = tx('os', 1000, { counterparty: 'Fiktivní Novák', date: '2026-11-01' })
+    const b = tx('os', 2000, { counterparty: 'fiktivní novák', date: '2026-11-20' })
+    const firm = tx('fi', 3000, { counterparty: 'Fiktivní Novák' })
+    const sorted = tx('os', 500, { counterparty: 'Fiktivní Novák', category: 'ostatni-prijmy' })
+    const lone = tx('os', 700, { counterparty: 'Fiktivní Svoboda' })
+    const d = data([a, b, firm, sorted, lone])
+    const groups = unsortedGroups(d)
+    const groupOf = (t: Transaction) => groups.find((g) => g.transactions[0].id === t.id)!
+    const merged = sameCounterpartyGroup(d, groupOf(a))!
+    expect(merged.transactions.map((t) => t.id)).toEqual([b.id, a.id])
+    expect(merged.total).toBe(3000)
+    expect(sameCounterpartyGroup(d, groupOf(lone))).toBeUndefined()
+    const { data: next } = assignGroup(d, merged, 'ostatni-prijmy')
+    expect(unsortedGroups(next).map((g) => g.transactions[0].id).sort()).toEqual([firm.id, lone.id].sort())
   })
 })

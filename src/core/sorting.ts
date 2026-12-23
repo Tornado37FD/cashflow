@@ -83,6 +83,42 @@ export function autoSort(data: CashflowData): SortResult {
 
 // ---- Fronta k roztřídění ----
 
+export type QueueReason = 'prichozi' | 'bez-kategorie' | 'nezname'
+
+export const REASON_LABELS: Record<QueueReason, string> = {
+  prichozi: 'příchozí platba',
+  'bez-kategorie': 'bez kategorie v Air Bank',
+  nezname: 'neznámá kategorie z Air Bank',
+}
+
+/** Proč platba čeká ve frontě: příchozí, výdaj bez kategorie v Air Bank, nebo s kategorií, kterou aplikace nezná. */
+export function queueReason(data: CashflowData, t: Transaction): QueueReason {
+  if (t.amount > 0) return 'prichozi'
+  return t.bankCategory?.trim() && !bankCategoryFor(data, t.bankCategory) ? 'nezname' : 'bez-kategorie'
+}
+
+export type QueueSummary = {
+  counts: Record<QueueReason, number>
+  unknown: { name: string; count: number }[] // neznámé kategorie z Air Bank, nejčastější první
+}
+
+/** Souhrn fronty podle důvodu (nahoře ve frontě). */
+export function queueSummary(data: CashflowData): QueueSummary {
+  const counts: Record<QueueReason, number> = { prichozi: 0, 'bez-kategorie': 0, nezname: 0 }
+  const unknown = new Map<string, { name: string; count: number }>()
+  for (const t of data.transactions) {
+    if (t.category) continue
+    const reason = queueReason(data, t)
+    counts[reason]++
+    if (reason !== 'nezname' || !t.bankCategory) continue
+    const name = t.bankCategory.trim()
+    const entry = unknown.get(normalize(name)) ?? { name, count: 0 }
+    entry.count++
+    unknown.set(normalize(name), entry)
+  }
+  return { counts, unknown: [...unknown.values()].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'cs')) }
+}
+
 export type SortGroup = {
   key: string
   title: string // protistrana, číslo protiúčtu, nebo popis platby
@@ -148,6 +184,26 @@ export function assignGroup(data: CashflowData, group: SortGroup, categoryId: st
 export function undoAssignment(data: CashflowData, changed: string[]): CashflowData {
   const ids = new Set(changed)
   return { ...data, transactions: data.transactions.map((t) => (ids.has(t.id) ? uncategorize(t, accountScope(data, t)) : t)) }
+}
+
+/**
+ * Příchozí platba spolu s ostatními čekajícími příchozími od stejné protistrany (stejný pohled a měna),
+ * ať jdou zařadit naráz. Nic se neukládá. Undefined, když jiné takové nejsou.
+ */
+export function sameCounterpartyGroup(data: CashflowData, group: SortGroup): SortGroup | undefined {
+  const first = group.transactions[0]
+  const who = (t: Transaction) => {
+    const name = t.counterparty ?? t.counterpartyAccount
+    return name ? normalize(name) : undefined
+  }
+  const key = first && group.incoming ? who(first) : undefined
+  if (!key) return undefined
+  const transactions = data.transactions
+    .filter((t) => !t.category && t.amount > 0 && t.currency === group.currency && accountScope(data, t) === group.scope && who(t) === key)
+    .sort((a, b) => b.date.localeCompare(a.date))
+  if (transactions.length < 2) return undefined
+  const total = Math.round(transactions.reduce((sum, t) => sum + t.amount, 0) * 100) / 100
+  return { ...group, key: `${group.key}|naraz`, transactions, total }
 }
 
 /** Skupina rozdělená na jednotlivé platby, každá jde zařadit jinam. */

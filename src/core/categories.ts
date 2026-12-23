@@ -6,7 +6,7 @@
 import { findCategory } from './calc.ts'
 import { newId } from './edit.ts'
 import type { CashflowData, Category } from './schema.ts'
-import { autoSort, bankCategoryFor, normalize } from './sorting.ts'
+import { autoSort, bankCategoryFor, normalize, undoAssignment, type Assignment } from './sorting.ts'
 import { STARTER_CATEGORIES } from './starter.ts'
 
 export const isStarterCategory = (c: Category) => STARTER_CATEGORIES.some((s) => s.id === c.id)
@@ -77,4 +77,20 @@ export function setBankCategory(data: CashflowData, name: string, categoryId: st
   const map = Object.fromEntries(Object.entries(data.settings.airbankCategoryMap).filter(([k]) => normalize(k) !== normalize(name)))
   if (categoryId) map[name] = categoryId
   return autoSort({ ...data, settings: { ...data.settings, airbankCategoryMap: map } }).data
+}
+
+/**
+ * „Propojit kategorii“ ve frontě: spáruje kategorii z Air Bank a zařadí všechny čekající výdaje s ní.
+ * Vrací id zařazených plateb. Zpět přes undoLink.
+ */
+export function linkBankCategory(data: CashflowData, name: string, categoryId: string): Assignment {
+  const next = setBankCategory(data, name, categoryId)
+  const before = new Map(data.transactions.map((t) => [t.id, t.category]))
+  const changed = next.transactions.filter((t) => t.category && !before.get(t.id)).map((t) => t.id)
+  return { data: next, changed }
+}
+
+/** Vrátí propojení zpět: platby do fronty a párování kategorie z Air Bank pryč. */
+export function undoLink(data: CashflowData, name: string, changed: string[]): CashflowData {
+  return setBankCategory(undoAssignment(data, changed), name, undefined)
 }

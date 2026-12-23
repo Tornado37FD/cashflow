@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { SAMPLE_EXPENSES_CSV, SAMPLE_INVOICES_CSV } from './fakturoid.fixtures.ts'
 import { readFakturoidCsv, readFakturoidExpensesCsv } from './fakturoid.ts'
 import { defaultVatFrom, importExpenses, importInvoices, invoiceEffects, invoiceForPayment, pairPayments, syncInvoices, syncVatReserve, vatReserveOf } from './invoices.ts'
-import { suggestion } from './suggest.ts'
+import { confirmAllSuggestions, suggestion } from './suggest.ts'
 import { receivables, receivablesTotal } from './receivables.ts'
 import { cashflowDataSchema, type CashflowData, type Invoice, type Transaction } from './schema.ts'
 import { STARTER_CATEGORIES } from './starter.ts'
@@ -89,6 +89,26 @@ describe('párování s platbami', () => {
     expect(suggestion(data, bonus)).toMatchObject({ category: { id: 'bonus' }, reason: 'podle kategorie v Air Bank' })
     expect(suggestion(data, pay('x', '2026-12-12', 3, { accountId: 'osobni', scope: 'osobni', category: undefined }))).toBeUndefined()
     expect(suggestion(data, pay('y', '2026-12-12', -3))).toBeUndefined()
+  })
+
+  it('potvrdit všechny návrhy zařadí jen platby s návrhem', () => {
+    const invoice = pay('p1', '2026-12-12', 12000, { variableSymbol: '2026101', category: undefined })
+    const bonus = pay('b', '2026-12-12', 777, { accountId: 'osobni', scope: 'osobni', bankCategory: 'bonus', category: undefined })
+    const none = pay('x', '2026-12-12', 3, { accountId: 'osobni', scope: 'osobni', category: undefined })
+    const { data, changed } = confirmAllSuggestions({ ...imported(), transactions: [invoice, bonus, none] })
+    expect(changed.sort()).toEqual(['b', 'p1'])
+    expect(data.transactions.map((t) => t.category)).toEqual(['faktura', 'bonus', undefined])
+    expect(pairPayments(data).invoices.find((i) => i.number === '2026101')?.status).toBe('zaplaceno')
+  })
+
+  it('platba vrácená do fronty fakturu uvolní a znovu se navrhne', () => {
+    const t = pay('p1', '2026-12-12', 12000, { variableSymbol: '2026101' })
+    const paired = pairPayments({ ...imported(), transactions: [t] })
+    expect(paired.invoices.find((i) => i.number === '2026101')?.paymentTransactionId).toBe('p1')
+    const undone = { ...paired, transactions: [{ ...t, category: undefined }] }
+    const released = pairPayments(undone)
+    expect(released.invoices.find((i) => i.number === '2026101')?.paymentTransactionId).toBeNull()
+    expect(suggestion(released, released.transactions[0])).toMatchObject({ reason: 'faktura 2026101' })
   })
 
   it('potvrzenou platbu spáruje podle variabilního symbolu', () => {

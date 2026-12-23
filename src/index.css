@@ -696,6 +696,11 @@ select.input {
   border-color: var(--plus);
 }
 
+.queue-summary {
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border);
+}
+
 .undo-bar {
   display: flex;
   justify-content: space-between;
